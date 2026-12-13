@@ -1,12 +1,14 @@
-# Musubi 運用・開発・保守メンテナンスガイド (Maintainer & Bug-Fixing Guide)
+# Musubi Operations, Development, and Maintenance Guide
 
-本書は、**Musubi (SNMP Network Scenario Orchestration Platform)** の内部設計、アーキテクチャ境界、並行制御モデル、開発・テスト手順、およびバグ修正時の留意事項・落とし穴（Pitfalls）を包括的にまとめたメンテナー向けドキュメントです。
+> **Language:** **English** | [日本語](maintenance_guide.ja.md)
+
+This document is a comprehensive maintainer guide covering the internal design, architectural boundaries, concurrency control model, development and testing workflows, and critical bug-fixing pitfalls of **Musubi (SNMP Network Scenario Orchestration Platform)**.
 
 ---
 
-## 1. システム概要とアーキテクチャ設計
+## 1. System Overview & Architecture Design
 
-Musubi は、ネットワーク機器（ルータ・スイッチ等）に対する SNMP 操作（Get / Set / BulkGet）および Trap/Inform 受信をトリガーとする**シナリオ駆動型オーケストレーション基盤**です。
+Musubi is a **scenario-driven orchestration platform** triggered by SNMP operations (Get / Set / BulkGet) and Trap/Inform reception against network devices (routers, switches, etc.).
 
 ```
                           +------------------------------------------+
@@ -35,60 +37,60 @@ Musubi は、ネットワーク機器（ルータ・スイッチ等）に対す�
                                    [ PostgreSQL / Ent ORM ]
 ```
 
-### 1.1 4つのコア・バウンデッドコンテキスト
+### 1.1 Four Core Bounded Contexts
 
-| コンテキスト | パッケージ | 主な役割 |
+| Context | Package | Primary Responsibilities |
 |---|---|---|
-| **Collector** | `internal/collector` | SNMP v1/v2c/v3 クライアント (Get/Set/BulkGet)、UDP ポート (162/1162) での Trap/Inform 受信とデコード。 |
-| **State** | `internal/state` | 2-Tier（Raw OID レイヤ / 導出 Derived 変数レイヤ）インメモリ状態管理、Google CEL 式評価エンジン、状態遷移ログ生成。 |
-| **Orchestrator** | `internal/orchestrator` | シナリオ DSL (YAML) パーサー、機器リースロック管理、ステップ実行 (Action/Wait-until/Teardown)、孤立シナリオ検知。 |
-| **Gateway** | `internal/gateway` | REST API (Gin)、RFC 7807 エラーハンドラ、SSE (Server-Sent Events) / Long Polling 配信、Prometheus メトリクス公開。 |
-| **Common** | `internal/common/*` | ライフサイクルリースロック (`lifecycle`)、非同期バッチャ (`batcher`)、PubSub ハブ (`notification`)、共通型 (`types`)、エラー定義 (`errors`)。 |
+| **Collector** | `internal/collector` | SNMP v1/v2c/v3 client (Get/Set/BulkGet), UDP port (162/1162) Trap/Inform reception and decoding. |
+| **State** | `internal/state` | 2-Tier (Raw OID layer / Derived variable layer) in-memory state management, Google CEL expression evaluation engine, state transition log generation. |
+| **Orchestrator** | `internal/orchestrator` | Scenario DSL (YAML) parser, target lease lock management, step execution (Action/Wait-until/Teardown), orphan scenario detection. |
+| **Gateway** | `internal/gateway` | REST API (Gin), RFC 7807 error handler, SSE (Server-Sent Events) / Long Polling delivery, Prometheus metrics exposure. |
+| **Common** | `internal/common/*` | Lifecycle lease lock (`lifecycle`), async batcher (`batcher`), PubSub hub (`notification`), shared types (`types`), error definitions (`errors`). |
 
 ---
 
-## 2. コアライフサイクル & 並行制御モデル
+## 2. Core Lifecycle & Concurrency Control Model
 
-### 2.1 ターゲット・シナリオ・ジョブのライフサイクル状態遷移
+### 2.1 Target, Scenario, and Job Lifecycle State Transitions
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ONLINE : Target 登録
-    ONLINE --> TESTING : Job 実行開始 (Lease Lock 獲得)
-    TESTING --> ONLINE : Job 正常終了 / 失敗 (Lock 解放)
+    [*] --> ONLINE : Target Registered
+    ONLINE --> TESTING : Job Started (Lease Lock Acquired)
+    TESTING --> ONLINE : Job Succeeded / Failed (Lock Released)
     ONLINE --> DRAINING : POST /v1/targets/:id/drain
-    DRAINING --> DELETED : 稼働 Job 完了後に DELETE 実行
-    ONLINE --> MAINTENANCE : 保守モード移行
-    MAINTENANCE --> ONLINE : 保守完了
-    ONLINE --> DELETED : DELETE (参照シナリオなし または ?force=true)
+    DRAINING --> DELETED : DELETE after active jobs complete
+    ONLINE --> MAINTENANCE : Enter Maintenance Mode
+    MAINTENANCE --> ONLINE : Maintenance Complete
+    ONLINE --> DELETED : DELETE (no referencing scenarios or ?force=true)
 ```
 
-### 2.2 ライフサイクル 14 パターン検証マトリクス (C-01 〜 C-14)
+### 2.2 Lifecycle 14-Pattern Verification Matrix (C-01 to C-14)
 
-Musubi は、GitOps 運用や意図しない削除競合を防ぐため、以下の 14 パターンの不変条件（Invariants）を保証しています（`internal/orchestrator/lifecycle_permutation_test.go` にて常時自動検証）：
+To prevent GitOps operational conflicts and accidental deletions, Musubi guarantees the following 14 invariants (continuously verified in `internal/orchestrator/lifecycle_permutation_test.go`):
 
-| ID | シナリオ・ターゲット操作 | 期待される動作 |
+| ID | Scenario / Target Operation | Expected Behavior |
 |---|---|---|
-| **C-01** | GitOps シナリオ先行登録 $\rightarrow$ 後からターゲット登録 $\rightarrow$ ジョブ実行 | **成功 (202 Accepted)**：事前登録されたターゲットが ONLINE になれば即座に実行可能。 |
-| **C-02** | シナリオ登録 $\rightarrow$ ターゲット未登録状態でジョブ実行 | **事前拒否 (422 Pre-flight Failed)**：`TARGET_NOT_FOUND` エラーで即座にブロック。 |
-| **C-03** | 標準フロー (ターゲット登録 $\rightarrow$ シナリオ登録 $\rightarrow$ ジョブ実行) | **成功 (202 Accepted $\rightarrow$ 200 SUCCESS)**。 |
-| **C-04** | シナリオから参照中のターゲットを通常削除 | **保護拒否 (400 Bad Request)**：参照中シナリオ ID リストを返し削除を拒絶。 |
-| **C-05** | `?force=true` で削除されたターゲットへのジョブ実行 | **事前拒否 (422 Target Deleted)**：削除済みターゲットへのロック獲得を阻止。 |
-| **C-06** | ターゲット強制削除後の孤立シナリオ検知 | **検知・隔離**：`/v1/scenarios/orphans` で孤立シナリオを検出、`/v1/scenarios/cleanups` で一括クリーンアップ。 |
-| **C-07** | `?cleanup_scenarios=true` 付きでのターゲット削除 | **カスケード削除**：依存するシナリオも同時にクリーンアップ。 |
-| **C-08** | ジョブ実行中 (TESTING) ターゲットの通常削除 | **競合拒否 (409 Conflict)**：実行中ジョブがあるターゲットは削除不可。 |
-| **C-09** | ジョブ実行中のターゲット設定変更（IP/Port等） | **イミュータブル分離**：実行中ジョブは開始時のスナップショット設定で完走。 |
-| **C-10** | ジョブ実行中のシナリオ DSL バージョン更新 (v1 $\rightarrow$ v2) | **バージョン分離**：実行中ジョブは v1 の DSL 定義で最後まで動作。 |
-| **C-11** | ジョブ実行中のシナリオ削除 | **保護拒否 (409 Conflict)**：`?force_abort=true` がない限り削除拒絶。 |
-| **C-12** | 同一ターゲットに対する 2 つのシナリオ同時実行 | **排他リースロック (409 Conflict / 422)**：ロック競合を防止し片方を安全に拒否。 |
-| **C-13** | MAINTENANCE モードターゲットへのジョブ実行 | **事前拒否 (422 Target in Maintenance)**。 |
-| **C-14** | 削除済みシナリオの実行要求 | **404 Not Found**。 |
+| **C-01** | GitOps scenario pre-registration $\rightarrow$ Target registered later $\rightarrow$ Job execution | **Success (202 Accepted)**: Executable immediately once the pre-referenced target comes ONLINE. |
+| **C-02** | Scenario registered $\rightarrow$ Job execution while target is unregistered | **Pre-flight Rejected (422 Pre-flight Failed)**: Immediately blocked with `TARGET_NOT_FOUND`. |
+| **C-03** | Standard flow (Target registered $\rightarrow$ Scenario registered $\rightarrow$ Job execution) | **Success (202 Accepted $\rightarrow$ 200 SUCCESS)**. |
+| **C-04** | Standard deletion of a target referenced by an active scenario | **Protected Rejection (400 Bad Request)**: Rejects deletion and returns the list of referencing scenario IDs. |
+| **C-05** | Job execution against a target deleted with `?force=true` | **Pre-flight Rejected (422 Target Deleted)**: Blocks lock acquisition on deleted targets. |
+| **C-06** | Orphan scenario detection after forced target deletion | **Detected & Isolated**: Detects orphans via `/v1/scenarios/orphans` and bulk-cleans via `/v1/scenarios/cleanups`. |
+| **C-07** | Target deletion with `?cleanup_scenarios=true` | **Cascade Deletion**: Simultaneously cleans up dependent scenarios. |
+| **C-08** | Standard deletion of a target with a running job (`TESTING`) | **Conflict Rejection (409 Conflict)**: Targets with running jobs cannot be deleted. |
+| **C-09** | Target configuration change (IP/Port, etc.) during job execution | **Immutable Isolation**: Running jobs complete using the configuration snapshot captured at start time. |
+| **C-10** | Scenario DSL version update (v1 $\rightarrow$ v2) during job execution | **Version Isolation**: Running jobs execute to completion using the v1 DSL definition. |
+| **C-11** | Scenario deletion during job execution | **Protected Rejection (409 Conflict)**: Deletion is rejected unless `?force_abort=true` is specified. |
+| **C-12** | Concurrent execution of two scenarios targeting the same device | **Exclusive Lease Lock (409 Conflict / 422)**: Prevents lock contention by safely rejecting one job. |
+| **C-13** | Job execution against a target in `MAINTENANCE` mode | **Pre-flight Rejected (422 Target in Maintenance)**. |
+| **C-14** | Execution request for a deleted scenario | **404 Not Found**. |
 
 ---
 
-## 3. ドメイン・エラー設計 (RFC 7807 Problem Details)
+## 3. Domain Error Design (RFC 7807 Problem Details)
 
-API エラーはすべて **RFC 7807 (Problem Details for HTTP APIs)** に準拠しています。
+All API errors conform to **RFC 7807 (Problem Details for HTTP APIs)**.
 
 ```json
 {
@@ -108,161 +110,160 @@ API エラーはすべて **RFC 7807 (Problem Details for HTTP APIs)** に準拠
 
 ---
 
-## 4. メンテナー向けバグ修正・開発時の留意事項 (Critical Pitfalls)
+## 4. Critical Pitfalls for Maintainers & Bug Fixes
 
-### 4.1 並行処理とミューテックスのデッドロック防止
-- **ロック順序の厳守**:
-  - `LifecycleManager.mu` と `StateRepository.mu` を跨ぐ処理を行う際は、必ず **`LifecycleManager` $\rightarrow$ `StateRepository`** の順序でロックを取得してください。逆順での取得はデッドロックを引き起こします。
-- **コールバック内でのロック取得禁止**:
-  - `StateRepository.onTransition` や `NotificationHub` のリスナー関数内では、同期的な外部ミューテックスの取得を避け、チャンネル送信または非同期 goroutine で処理してください。
+### 4.1 Concurrency & Mutex Deadlock Prevention
+- **Strict Lock Ordering**:
+  - Whenever an operation spans both `LifecycleManager.mu` and `StateRepository.mu`, always acquire locks in the order **`LifecycleManager` $\rightarrow$ `StateRepository`**. Acquiring them in reverse order causes deadlocks.
+- **No Synchronous Lock Acquisition in Callbacks**:
+  - Inside `StateRepository.onTransition` or `NotificationHub` listener callbacks, avoid acquiring external mutexes synchronously; dispatch work via channel sends or asynchronous goroutines instead.
 
-### 4.2 ゴルーチンリーク（Goroutine Leaks）の防止
+### 4.2 Preventing Goroutine Leaks
 - **Context Cancellation**:
-  - すべての非同期タスク（SNMP リスナー、Wait Polling、SSE ストリーム等）は `ctx.Done()` または `context.WithCancel` を受け取り、確実に終了（Return）するように実装してください。
-- **テスト時のリーク検証**:
-  - 単体テストには必ず `defer goleak.VerifyNone(t)` を含め、終了していないゴルーチンが残っていないことを検証してください。
+  - Every asynchronous task (SNMP listener, wait polling, SSE streams, etc.) must accept `ctx.Done()` or `context.WithCancel` and reliably return when cancelled.
+- **Leak Verification in Tests**:
+  - Always include `defer goleak.VerifyNone(t)` in unit tests to verify no stray goroutines remain after test completion.
 
-### 4.3 UDP / SNMP 通信の特性と GoSNMP の注意点
-- **GoSNMP の TrapListener 競合回避**:
-  - `gosnmp.TrapListener.Listen()` と `Close()` はサードパーティ内部でデータ競合を起こしやすいため、Musubi では標準の `net.ListenUDP` と `conn.SetReadDeadline` によるノンブロッキングループを採用しています。変更時は `listener.go` の設計を維持してください。
-- **SNMP v3 認証パラメータ**:
-  - `AuthProtocol` (MD5/SHA/SHA224/SHA256/SHA384/SHA512) および `PrivProtocol` (DES/AES/AES192/AES256) の大文字小文字パースには `strings.ToUpper` を使用してください。
+### 4.3 UDP / SNMP Communication Characteristics & GoSNMP Caveats
+- **Avoiding GoSNMP TrapListener Data Races**:
+  - Because `gosnmp.TrapListener.Listen()` and `Close()` are prone to internal third-party data races, Musubi uses standard `net.ListenUDP` with a non-blocking loop driven by `conn.SetReadDeadline`. Preserve this design in `listener.go` when making changes.
+- **SNMP v3 Authentication Parameters**:
+  - Always use `strings.ToUpper` when parsing `AuthProtocol` (MD5/SHA/SHA224/SHA256/SHA384/SHA512) and `PrivProtocol` (DES/AES/AES192/AES256) to ensure case-insensitive handling.
 
-### 4.4 クロスプラットフォーム対応（Windows / Linux / macOS）
-- **プロセスメトリクス取得**:
-  - Musubi のサーバー CPU・メモリメトリクスは、外部の `node_exporter` を必要とせず、Prometheus Go クライアントのネイティブ機能 (`client_golang`) を使用しています。
-  - Windows 環境では Win32 API (`GetProcessTimes`, `GetProcessMemoryInfo`)、Linux 環境では `/proc/self/stat` がランタイムにより透過的に呼び出されるため、OS 固有のパスハードコード（`/proc` 等）は絶対に行わないでください。
-- **クロスコンパイルの検証**:
-  - コード修正後は、必ず `GOOS=windows GOARCH=amd64 go build ./cmd/...` がエラーなく通ることを確認してください。
+### 4.4 Cross-Platform Compatibility (Windows / Linux / macOS)
+- **Process Metrics Collection**:
+  - Musubi's server CPU and memory metrics use the native capabilities of the Prometheus Go client (`client_golang`) without requiring an external `node_exporter`.
+  - Because the runtime transparently invokes Win32 APIs (`GetProcessTimes`, `GetProcessMemoryInfo`) on Windows and `/proc/self/stat` on Linux, never hardcode OS-specific paths such as `/proc`.
+- **Cross-Compilation Verification**:
+  - After modifying code, always verify that `GOOS=windows GOARCH=amd64 go build ./cmd/...` succeeds with zero errors.
 
-### 4.5 データベース・ORM (Ent) 操作
-- **スキーマ変更時の手順**:
-  1. `ent/schema/*.go` を編集。
-  2. `go generate ./ent` を実行して ORM コードを再生成。
-  3. `database.NewClient` を通じた自動マイグレーション (`client.Schema.Create`) の動作をテスト。
-- **SQLite スタンドアロンと PostgreSQL の柔軟切り替え**:
-  - `internal/common/config` により、`config.yaml` または環境変数 (`DATABASE_DRIVER`, `DATABASE_DSN`) で SQLite (`sqlite3`) と PostgreSQL (`postgres`) を透過的に切り替え可能。
-  - SQLite 接続時には `internal/database/db.go` により自動的に `PRAGMA foreign_keys = ON;` および `PRAGMA busy_timeout = 5000;` が適用され、WAL モード競合やロック競合を防止します。
-  - RDBMS 依存の生 SQL を書かず、Ent の型安全クエリビルダを使用してください。
+### 4.5 Database & ORM (Ent) Operations
+- **Schema Modification Procedure**:
+  1. Edit `ent/schema/*.go`.
+  2. Run `go generate ./ent` to regenerate the ORM code.
+  3. Test automatic migration (`client.Schema.Create`) through `database.NewClient`.
+- **Flexible Switching Between Standalone SQLite and PostgreSQL**:
+  - `internal/common/config` enables transparent switching between SQLite (`sqlite3`) and PostgreSQL (`postgres`) via `config.yaml` or environment variables (`DATABASE_DRIVER`, `DATABASE_DSN`).
+  - When connecting to SQLite, `internal/database/db.go` automatically applies `PRAGMA foreign_keys = ON;` and `PRAGMA busy_timeout = 5000;` to prevent WAL mode lock contention.
+  - Avoid writing RDBMS-specific raw SQL; always use Ent's type-safe query builders.
 
-### 4.6 ログリテンション & In-Process Cleaner Worker の設計
-- **マルチプラットフォーム自律動作**:
-  - Linux `crontab` や OS 固有のスケジューラに依存せず、Go プロセス内の `time.Ticker` による非同期 Goroutine (`internal/database/cleaner.go:StartBackgroundCleaner`) で動作します。
-  - Windows, macOS, Linux, コンテナ環境のいずれでも単一バイナリで自律的にログパージが機能します。
-- **対象テーブル**:
-  - `state_transition_logs` (状態変更履歴)
-  - `jobs` (完了・失敗した過去ジョブ)
-  - `audit_logs` (管理・操作監査ログ)
-- **手動パージと API**:
+### 4.6 Log Retention & In-Process Cleaner Worker Design
+- **Multi-Platform Autonomous Execution**:
+  - Rather than relying on Linux `crontab` or OS-specific schedulers, log purging runs in an asynchronous Goroutine driven by `time.Ticker` (`internal/database/cleaner.go:StartBackgroundCleaner`).
+  - Works autonomously as a single binary across Windows, macOS, Linux, and container environments.
+- **Target Tables**:
+  - `state_transition_logs` (state change history)
+  - `jobs` (completed and failed historical jobs)
+  - `audit_logs` (administrative and operational audit logs)
+- **Manual Purge & API**:
   - CLI: `musubi-cli maintenance purge --days <N>`
   - API: `POST /v1/system/purge` (`{"days": 30}`)
 
-### 4.7 バックアップ ＆ トランザクションリストア エンジンの設計
-- **アーカイブ仕様 (`internal/database/backup.go`)**:
-  - `.tar.gz` 形式。内部に `manifest.json`, `data.json`, `checksum.sha256` を格納。
-  - 全 9 エンティティ（Users, CredentialProfiles, Targets, Scenarios, ScenarioVersions, Jobs, JobSteps, StateTransitionLogs, AuditLogs）を完全に網羅。
-  - Ent の `Sensitive()` フィールド（`AuthPassphrase`, `PrivPassphrase`）は JSON シリアライズで除外されるため、明示的な `BackupCredentialProfile` 構造体を用いて機密情報を安全にエクスポート・インポート。
-- **高信頼トランザクションリストア**:
-  - 事前検証: Gzip 解凍および SHA-256 チェックサムの照合を行い、破損・改ざんされたアーカイブのリストアをブロック。
-  - 単一トランザクション内リストア: 既存全データのクリーンアップと全エンティティの復元を同一 DB トランザクション内で実行し、エラー時は即座に自動ロールバック。
-- **インプロセス定期バックアップワーカー**:
-  - `StartBackgroundBackup(ctx, client, dir, interval, maxKeep)` により、バックグラウンド Goroutine で自律動作。
-  - 指定世代数（デフォルト 7 世代）を超過した古いアーカイブは自動ローテーション削除。
+### 4.7 Backup & Transactional Restore Engine Design
+- **Archive Specification (`internal/database/backup.go`)**:
+  - `.tar.gz` format containing `manifest.json`, `data.json`, and `checksum.sha256`.
+  - Covers all 9 entities: Users, CredentialProfiles, Targets, Scenarios, ScenarioVersions, Jobs, JobSteps, StateTransitionLogs, and AuditLogs.
+  - Because Ent's `Sensitive()` fields (`AuthPassphrase`, `PrivPassphrase`) are excluded from default JSON serialization, an explicit `BackupCredentialProfile` struct is used to safely export and import credentials.
+- **Reliable Transactional Restore**:
+  - Pre-validation: Decompresses gzip and verifies the SHA-256 checksum to reject corrupted or tampered archives before touching the database.
+  - Single-Transaction Restore: Cleans up existing data and restores all entities within a single DB transaction, automatically rolling back immediately on any error.
+- **In-Process Scheduled Backup Worker**:
+  - `StartBackgroundBackup(ctx, client, dir, interval, maxKeep)` runs autonomously in a background Goroutine.
+  - Automatically rotates and deletes older archives exceeding the configured retention count (default: 7 generations).
 
 ---
 
-## 5. 開発・テスト・検証コマンド集
+## 5. Development, Testing, and Verification Commands
 
-### 5.1 ローカル開発コマンド
+### 5.1 Local Development Commands
 ```bash
-# 全バイナリのビルド (musubi-server, musubi-cli, mock-snmp-agent)
+# Build all binaries (musubi-server, musubi-cli, mock-snmp-agent)
 make build
 
-# Windows向けクロスコンパイル検証
+# Verify Windows cross-compilation
 GOOS=windows GOARCH=amd64 go build ./cmd/...
 
-# 全パッケージの単体テスト実行 (-race & goleak 検証付き)
+# Run unit tests across all packages (with -race & goleak verification)
 make test
 
-# カバレッジ基準 (80%以上) の測定とレポート出力
+# Measure coverage threshold (>= 80%) and output report
 bash scripts/check_coverage.sh
 ```
 
-### 5.2 Docker 不要 E2E 自動検証スクリプト (純 Go スタック)
+### 5.2 Docker-Free E2E Automated Verification Script (Pure-Go Stack)
 ```bash
-# Docker なしで一時 SQLite + Mock Agent + Musubi Server + CLI を起動し、
-# ターゲット作成・Ping・シナリオ実行・ドレイン・バックアップ・リストア・CLI 疎通を自動検証
+# Starts a temporary SQLite DB + Mock Agent + Musubi Server + CLI without Docker,
+# automatically verifying target creation, ping, scenario execution, draining, backup, restore, and CLI connectivity
 make sqlite-e2e
-# または
+# Or
 bash scripts/sqlite_e2e.sh
 ```
 
-### 5.3 Docker Compose & E2E / Grafana 検証
+### 5.3 Docker Compose & E2E / Grafana Verification
 ```bash
-# PostgreSQL, VictoriaMetrics, Grafana, Mock Agent を含むフルスタック起動
+# Start full stack including PostgreSQL, VictoriaMetrics, Grafana, and Mock Agent
 docker compose -f deploy/docker-compose.yml up -d --build
 
-# 起動確認 (API Healthz)
+# Check startup status (API Healthz)
 curl http://localhost:8080/v1/system/healthz
 
-# Grafana ダッシュボード表示確認
+# Open Grafana dashboard
 open http://localhost:3000   # (admin / admin)
 ```
 
-### 5.4 SNMP シナリオ E2E パケットキャプチャ (PCAP) 検証
+### 5.4 SNMP Scenario E2E Packet Capture (PCAP) Verification
 ```bash
-# Bulk-Get -> SET -> Inform-Request -> ACK の E2E 実行と PCAP 生成
+# Execute Bulk-Get -> SET -> Inform-Request -> ACK E2E flow and generate PCAP
 make pcap-verify
-# または
+# Or
 python3 scripts/verify_snmp_pcap_flow.py
 
-# キャプチャファイルのパケット構造解析
+# Inspect packet structure in the capture file
 tcpdump -r test_reports/snmp_scenario_flow.pcap -nn -X
 ```
 
 ---
 
-## 6. ディレクトリ・ソースコード構成
+## 6. Directory & Source Code Structure
 
 ```
 Musubi/
 ├── api/
-│   └── openapi.yaml                 # OpenAPI 3.1 API 定義仕様書
+│   └── openapi.yaml                 # OpenAPI 3.1 API specification
 ├── cmd/
-│   ├── musubi-server/               # Musubi メインサーバー起動エントリポイント (定期バックアップ/パージ統合)
-│   ├── musubi-cli/                  # 管理用 CLI ツール (maintenance purge, backup, targets, scenarios)
-│   └── mock-snmp-agent/             # SNMP 擬似エージェント (GET, SET, Bulk-Get, Inform-Request 送信対応)
-├── config.example.yaml              # SQLite / PostgreSQL 設定テンプレート
+│   ├── musubi-server/               # Musubi main server entrypoint (integrated scheduled backup/purge)
+│   ├── musubi-cli/                  # Management CLI tool (maintenance purge, backup, targets, scenarios)
+│   └── mock-snmp-agent/             # Mock SNMP agent (supports GET, SET, Bulk-Get, Inform-Request)
+├── config.example.yaml              # SQLite / PostgreSQL configuration template
 ├── deploy/
-│   ├── docker-compose.yml           # E2E・デモ用 Docker Compose 定義 (ログローテーション, TSDBリテンション設定済)
-│   ├── prometheus/                  # Prometheus 収集設定 (scrape_configs)
+│   ├── docker-compose.yml           # Docker Compose definition for E2E & demo (log rotation, TSDB retention configured)
+│   ├── prometheus/                  # Prometheus scrape configuration (scrape_configs)
 │   └── grafana/
 │       ├── dashboards/
-│       │   └── musubi_overview.json # 対話型フィルタ・2000件ページネーション対応ダッシュボード
-│       └── provisioning/            # ダッシュボード・データソース自動プロビジョニング
+│       │   └── musubi_overview.json # Interactive filters & 2000-record pagination dashboard
+│       └── provisioning/            # Automatic dashboard & data source provisioning
 ├── docs/
-│   ├── architecture.md              # 詳細アーキテクチャ設計書
-│   ├── maintenance_guide.md         # 本保守・開発・バグ修正ガイド
-│   └── user_manual.md               # ユーザーマニュアル
-├── ent/                             # Ent ORM 自動生成コード & スキーマ定義
-│   └── schema/                      # Target, Scenario, Job, Credential 等のスキーマ
+│   ├── architecture.md              # Detailed architecture design specification
+│   ├── maintenance_guide.md         # This maintenance, development, and bug-fix guide
+│   └── user_manual.md               # End-user manual
+├── ent/                             # Ent ORM generated code & schema definitions
+│   └── schema/                      # Schemas for Target, Scenario, Job, Credential, etc.
 ├── internal/
-│   ├── collector/                   # SNMP クライアント (BulkGet対応) & UDP Trap/Inform リスナー (RFC 3416 ACK対応)
-│   ├── common/                      # 共通モジュール (バッチャ, リースロック, ハブ, メトリクス, エラー)
-│   │   └── config/                  # 設定ローダー (config.yaml & 環境変数パース)
-│   ├── database/                    # DB 初期化, バックアップ/リストア, In-Process Cleaner Worker
-│   ├── gateway/                     # REST API ルーター, ハンドラ, RFC 7807 変換, /v1/system/backups
-│   ├── orchestrator/                # シナリオ DSL 実行エンジン (Bulk-Get, SET, wait.until), PCAP Capture テスト
-│   ├── state/                       # 2-Tier 状態リポジトリ & Google CEL 評価器
-│   └── testutil/snmpmock/           # テスト用 SNMP モックエージェント (Bulk-Get, SET, Inform-Request)
+│   ├── collector/                   # SNMP client (BulkGet support) & UDP Trap/Inform listener (RFC 3416 ACK)
+│   ├── common/                      # Shared modules (batcher, lease lock, hub, metrics, errors)
+│   │   └── config/                  # Config loader (config.yaml & environment variable parser)
+│   ├── database/                    # DB initialization, backup/restore, In-Process Cleaner Worker
+│   ├── gateway/                     # REST API router, handlers, RFC 7807 converter, /v1/system/backups
+│   ├── orchestrator/                # Scenario DSL execution engine (Bulk-Get, SET, wait.until), PCAP capture tests
+│   ├── state/                       # 2-Tier state repository & Google CEL evaluator
+│   └── testutil/snmpmock/           # Test mock SNMP agent (Bulk-Get, SET, Inform-Request)
 ├── scripts/
-│   ├── check_coverage.sh            # カバレッジ自動検証スクリプト (>= 80%)
-│   ├── demo.sh                      # フルスタックライブデモスクリプト
-│   ├── docker_e2e.sh                # Docker E2E テストスイート
-│   ├── sqlite_e2e.sh                # Docker 不要 SQLite E2E テストスイート
-│   ├── test_grafana_ui.py           # Grafana UI 自動検証スクリプト
-│   └── verify_snmp_pcap_flow.py     # SNMP シナリオ PCAP パケット検証スクリプト
+│   ├── check_coverage.sh            # Automated coverage verification script (>= 80%)
+│   ├── demo.sh                      # Full-stack live demo script
+│   ├── docker_e2e.sh                # Docker E2E test suite
+│   ├── sqlite_e2e.sh                # Docker-free SQLite E2E test suite
+│   ├── test_grafana_ui.py           # Automated Grafana UI verification script
+│   └── verify_snmp_pcap_flow.py     # SNMP scenario PCAP packet verification script
 └── test_reports/
-    └── snmp_scenario_flow.pcap      # 生成された標準 libpcap 2.4 キャプチャファイル
+    └── snmp_scenario_flow.pcap      # Generated standard libpcap 2.4 capture file
 ```
-
