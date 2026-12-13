@@ -479,12 +479,9 @@ func compareOIDs(a, b string) int {
 	aParts := strings.Split(a, ".")
 	bParts := strings.Split(b, ".")
 
-	minLen := len(aParts)
-	if len(bParts) < minLen {
-		minLen = len(bParts)
-	}
+	minLen := min(len(aParts), len(bParts))
 
-	for i := 0; i < minLen; i++ {
+	for i := range minLen {
 		ai, aErr := strconv.ParseUint(aParts[i], 10, 64)
 		bi, bErr := strconv.ParseUint(bParts[i], 10, 64)
 

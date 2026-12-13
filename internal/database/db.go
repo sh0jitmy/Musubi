@@ -23,6 +23,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -36,14 +38,7 @@ import (
 var migrationMu sync.Mutex
 
 func init() {
-	var found bool
-	for _, d := range sql.Drivers() {
-		if d == "sqlite3" {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !slices.Contains(sql.Drivers(), "sqlite3") {
 		sql.Register("sqlite3", &sqlite.Driver{})
 	}
 }
@@ -68,7 +63,11 @@ func NewClient(ctx context.Context, driver, dsn string) (*ent.Client, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 		}
-		if _, pErr := db.ExecContext(ctx, "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"); pErr != nil {
+		pragmaSQL := "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"
+		if !strings.Contains(dsn, ":memory:") && !strings.Contains(dsn, "mode=memory") {
+			pragmaSQL += " PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"
+		}
+		if _, pErr := db.ExecContext(ctx, pragmaSQL); pErr != nil {
 			slog.Warn("Failed to execute SQLite PRAGMA initialization", "error", pErr)
 		}
 	default:

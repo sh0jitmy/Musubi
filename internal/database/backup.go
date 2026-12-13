@@ -22,6 +22,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -29,7 +30,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -211,6 +212,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query users for backup: %w", err)
 	}
+	data.Users = make([]BackupUser, 0, len(users))
 	for _, u := range users {
 		data.Users = append(data.Users, BackupUser{
 			ID:           u.ID,
@@ -224,6 +226,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query credentials for backup: %w", err)
 	}
+	data.CredentialProfiles = make([]BackupCredentialProfile, 0, len(creds))
 	for _, c := range creds {
 		data.CredentialProfiles = append(data.CredentialProfiles, BackupCredentialProfile{
 			ID:             c.ID,
@@ -246,6 +249,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query targets for backup: %w", err)
 	}
+	data.Targets = make([]BackupTarget, 0, len(targets))
 	for _, t := range targets {
 		data.Targets = append(data.Targets, BackupTarget{
 			ID:            t.ID,
@@ -267,6 +271,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scenarios for backup: %w", err)
 	}
+	data.Scenarios = make([]BackupScenario, 0, len(scenarios))
 	for _, s := range scenarios {
 		data.Scenarios = append(data.Scenarios, BackupScenario{
 			ID:             s.ID,
@@ -283,6 +288,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query scenario versions for backup: %w", err)
 	}
+	data.ScenarioVersions = make([]BackupScenarioVersion, 0, len(versions))
 	for _, v := range versions {
 		data.ScenarioVersions = append(data.ScenarioVersions, BackupScenarioVersion{
 			ID:           v.ID,
@@ -300,6 +306,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query jobs for backup: %w", err)
 	}
+	data.Jobs = make([]BackupJob, 0, len(jobs))
 	for _, j := range jobs {
 		data.Jobs = append(data.Jobs, BackupJob{
 			ID:              j.ID,
@@ -320,6 +327,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query job steps for backup: %w", err)
 	}
+	data.JobSteps = make([]BackupJobStep, 0, len(steps))
 	for _, js := range steps {
 		data.JobSteps = append(data.JobSteps, BackupJobStep{
 			ID:           js.ID,
@@ -339,6 +347,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query state transition logs for backup: %w", err)
 	}
+	data.StateTransitionLogs = make([]BackupStateTransitionLog, 0, len(stLogs))
 	for _, st := range stLogs {
 		data.StateTransitionLogs = append(data.StateTransitionLogs, BackupStateTransitionLog{
 			ID:        st.ID,
@@ -356,6 +365,7 @@ func CreateBackupArchive(ctx context.Context, client *ent.Client, backupDir stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to query audit logs for backup: %w", err)
 	}
+	data.AuditLogs = make([]BackupAuditLog, 0, len(auditLogs))
 	for _, a := range auditLogs {
 		data.AuditLogs = append(data.AuditLogs, BackupAuditLog{
 			ID:         a.ID,
@@ -529,7 +539,7 @@ func RestoreBackupArchive(ctx context.Context, client *ent.Client, archivePath s
 	if len(manifestBytes) > 0 {
 		var manifest BackupManifest
 		if mErr := json.Unmarshal(manifestBytes, &manifest); mErr == nil && manifest.Checksum != "" {
-			if manifest.Checksum != actualChecksum {
+			if subtle.ConstantTimeCompare([]byte(manifest.Checksum), []byte(actualChecksum)) != 1 {
 				return nil, fmt.Errorf("checksum mismatch: expected %s, got %s", manifest.Checksum, actualChecksum)
 			}
 		}
@@ -538,7 +548,7 @@ func RestoreBackupArchive(ctx context.Context, client *ent.Client, archivePath s
 	if len(checksumBytes) > 0 {
 		csText := strings.TrimSpace(string(checksumBytes))
 		parts := strings.Fields(csText)
-		if len(parts) > 0 && parts[0] != actualChecksum {
+		if len(parts) > 0 && subtle.ConstantTimeCompare([]byte(parts[0]), []byte(actualChecksum)) != 1 {
 			return nil, fmt.Errorf("checksum.sha256 verification failed: expected %s, got %s", parts[0], actualChecksum)
 		}
 	}
@@ -781,6 +791,27 @@ func RestoreBackupArchive(ctx context.Context, client *ent.Client, archivePath s
 	}, nil
 }
 
+// ValidateBackupFilename validates that a backup archive filename is a safe single filename
+// without path traversal, directory separators, or null bytes.
+func ValidateBackupFilename(filename string) error {
+	if filename == "" {
+		return fmt.Errorf("backup filename must not be empty")
+	}
+	if strings.ContainsRune(filename, '\x00') {
+		return fmt.Errorf("backup filename must not contain null bytes")
+	}
+	if strings.Contains(filename, "..") || strings.ContainsAny(filename, `/\`) {
+		return fmt.Errorf("backup filename must not contain path traversal or separators")
+	}
+	if filepath.Base(filename) != filename || filename == "." {
+		return fmt.Errorf("invalid backup filename")
+	}
+	if !strings.HasSuffix(filename, ".tar.gz") {
+		return fmt.Errorf("backup filename must have .tar.gz extension")
+	}
+	return nil
+}
+
 // RotateBackups removes archives in backupDir exceeding retentionCount (oldest first).
 func RotateBackups(backupDir string, retentionCount int) (int, error) {
 	if retentionCount <= 0 {
@@ -815,8 +846,8 @@ func RotateBackups(backupDir string, retentionCount int) (int, error) {
 	}
 
 	// Sort newest first
-	sort.Slice(archives, func(i, j int) bool {
-		return archives[i].modTime.After(archives[j].modTime)
+	slices.SortFunc(archives, func(a, b backupFileInfo) int {
+		return b.modTime.Compare(a.modTime)
 	})
 
 	deletedCount := 0

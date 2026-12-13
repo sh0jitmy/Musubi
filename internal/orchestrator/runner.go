@@ -19,6 +19,8 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,10 +91,7 @@ func (r *Runner) PreFlightCheck(ctx context.Context, jobID string, dsl *types.Sc
 		}
 	}
 
-	var targetList []string
-	for t := range requiredTargets {
-		targetList = append(targetList, t)
-	}
+	targetList := slices.Collect(maps.Keys(requiredTargets))
 
 	// 2. Validate target existence and operational status
 	for _, t := range targetList {
