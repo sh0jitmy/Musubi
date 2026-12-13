@@ -1,122 +1,123 @@
-# 組織カスタムスキル：他リポジトリ展開ガイドおよび初期導入テンプレート
-(Customer Support & Deployment Guide)
+# Organization Custom Skills: Cross-Repository Deployment Guide & Initial Templates
 
-本ドキュメントは、本プロジェクトで構築した「組織カスタムスキルおよび監査・検査ガバナンスの仕組み」を、他のGoリポジトリや新規プロジェクトへスムーズに横展開するための手順書およびテンプレート集です。
+> **Language:** **English** | [日本語](deployment_guide_and_templates.ja.md)
 
-カスタマーサポート（Customer Support）の視点に基づき、開発に慣れていない初心者の方でもつまずかずに導入・運用できるよう、やさしい日本語で丁寧に解説しています。
+This document provides a step-by-step rollout guide and reusable templates for smoothly deploying the organization's custom skills and audit/inspection governance framework—established in this project—to other Go repositories and new projects.
 
----
-
-## 🛠️ 初心者向けトラブルシューティング＆FAQ (カスタマーサポート窓口)
-
-導入中に疑問が生じた場合は、まずこちらをご確認ください。
-
-* **Q1. `make install` を実行した後に、どのようにスキルを使用すればよいですか？**
-  * **回答**: `make install` を実行すると、カスタムスキルがグローバルディレクトリ（`~/.claude/skills/`）にコピーされます。これにより、PC上のすべての Claude Code で本スキルが自動的にロードされるようになります。特別な設定は不要です。
-
-* **Q2. `make check` で文法エラー（Frontmatter validation failed 等）が発生します。どうすればよいですか？**
-  * **回答**: 各スキルフォルダの `SKILL.md` の冒頭にある YAML フロントマター（`---` で囲まれた部分）に必要なキー（`name`、`description`、`user-invocable`、`metadata`、`allowed-tools`）がすべて正しく定義されているか確認してください。特にインデントやコロンの後のスペースが不足している場合にエラーが発生しやすくなります。
-
-* **Q3. 既存のプロジェクトに導入したいのですが、Goのバージョンが異なります**
-  * **回答**: スキル群は Go 1.18 以上であれば問題なく動作します。`.github/workflows/ci.yml` などの Go バージョン（例: `1.25` や `1.26`）を、お使いの環境に合わせて書き換えてご利用ください。
+Written from a Customer Support perspective, it uses clear, approachable explanations so that even developers new to the workflow can adopt and operate it without friction.
 
 ---
 
-## 🚀 他リポジトリへの展開手順 (3ステップ)
+## 🛠️ Beginner Troubleshooting & FAQ (Customer Support Desk)
 
-他のプロジェクトへ本ガバナンスとスキルを導入する手順は、以下の3ステップのみで完了します。
+If you run into questions during setup, check these common items first.
 
-### ステップ 1: スキル定義ファイルとチェッカーのコピー
-新しいリポジトリのルートディレクトリに、スキル定義とスクリプトフォルダをそのままコピーします。
+* **Q1. How do I use the skills after running `make install`?**
+  * **Answer**: Running `make install` copies the custom skills into the global directory (`~/.claude/skills/`). Once copied, all Claude Code sessions on your machine automatically load these skills—no extra configuration is required.
+
+* **Q2. `make check` reports a syntax error (e.g., `Frontmatter validation failed`). What should I do?**
+  * **Answer**: Check the YAML frontmatter (the block enclosed by `---`) at the top of `SKILL.md` in each skill folder and verify that all required keys (`name`, `description`, `user-invocable`, `metadata`, `allowed-tools`) are properly defined. Errors most commonly occur due to indentation mistakes or a missing space after a colon.
+
+* **Q3. I want to adopt this in an existing project, but our Go version is different.**
+  * **Answer**: The skills work with Go 1.18 or later. Simply update the Go version (e.g., `1.25` or `1.26`) in `.github/workflows/ci.yml` and related files to match your environment.
+
+---
+
+## 🚀 Rollout Procedure for Other Repositories (3 Steps)
+
+Adopting this governance framework and skill set in another project takes just three steps.
+
+### Step 1: Copy Skill Definitions and Checker Scripts
+Copy the skill definitions, scripts folder, and `Makefile` directly into the root directory of the new repository.
 
 ```bash
-# 1. 新しいリポジトリへスキルとスクリプトをコピー
-cp -R /path/to/claude_code_skills/.claude <新リポジトリのルート>/
-cp -R /path/to/claude_code_skills/scripts <新リポジトリのルート>/
-cp /path/to/claude_code_skills/Makefile <新リポジトリのルート>/
+# 1. Copy skills and scripts into the new repository
+cp -R /path/to/claude_code_skills/.claude <new-repo-root>/
+cp -R /path/to/claude_code_skills/scripts <new-repo-root>/
+cp /path/to/claude_code_skills/Makefile <new-repo-root>/
 ```
 
-### ステップ 2: グローバル環境へのインストールと文法チェック
-コピーしたスキルを動作環境の Claude Code に認識させ、文法チェックを行います。
+### Step 2: Install Globally and Run Syntax Checks
+Install the copied skills so Claude Code recognizes them, then run the syntax checker.
 
 ```bash
-# 2. グローバルディレクトリ (~/.claude/skills/) へインストール
+# 2. Install into the global directory (~/.claude/skills/)
 make install
 
-# 3. 各スキルファイルの文法チェックを実行
+# 3. Validate syntax across all skill files
 make check
 ```
-「`🎉 All custom skills passed checks successfully!`」と表示されればステップ2は成功です。
+When you see `🎉 All custom skills passed checks successfully!`, Step 2 is complete.
 
-### ステップ 3: 自己評価チェックリストの初期化
-新しいリポジトリでの要件リストを作成し、初期同期を行います。
+### Step 3: Initialize the Self-Evaluation Checklist
+Create the requirements checklist in the new repository and perform the initial synchronization.
 
-1. 後述の **「初期REQUIREMENTS.md テンプレート」** の内容で、新リポジトリのルートに `REQUIREMENTS.md` ファイルを作成します。
-2. 以下のコマンドを実行して、適合率を初期化（0.00%）または現状に同期させます。
+1. Create a `REQUIREMENTS.md` file in the root of the new repository using the **Initial `REQUIREMENTS.md` Template** below.
+2. Run the following command to initialize the compliance score (0.00%) or sync it with the current project state:
    ```bash
    make self-eval
    ```
 
 ---
 
-## 📄 展開用初期テンプレート集
+## 📄 Initial Rollout Templates
 
-横展開時にそのままコピー＆ペーストして使用できる、初期セットアップテンプレートです。
+Ready-to-copy starter templates for rolling out to new repositories.
 
-### ① 初期 `REQUIREMENTS.md` テンプレート
+### 1. Initial `REQUIREMENTS.md` Template
 ```markdown
-# プロジェクト要件および自己評価チェックリスト
+# Project Requirements & Self-Evaluation Checklist
 
-本プロジェクトで実装した成果物が、要求された要件をすべて満たしているかを自己評価するための要件リストです。
-以下のチェックを実行し、スコアを算出します。
+This checklist is used to self-evaluate whether the deliverables implemented in this project satisfy all required specifications.
+Run the checks below to calculate the compliance score.
 
-## 📋 要件チェックリスト
+## 📋 Requirements Checklist
 
-### 1. プロジェクト初期セットアップ
-- [ ] **R-1.1 モジュール名のカスタマイズ**: `go.mod` 内のモジュール名を自身のGitHubリポジトリ名に変更し、サポートするGoのバージョン（最新Go 1.26およびその直前1.25以上）が正しく指定されていること。
-- [ ] **R-1.2 GitHub Actions 権限設定**: `tagpr` や `goreleaser` が動作するように、GitHubリポジトリの `Settings > Actions > General > Workflow permissions` で 「Read and write permissions」が許可されていること。
+### 1. Project Initial Setup
+- [ ] **R-1.1 Module Name Customization**: Update the module path in `go.mod` to your GitHub repository name and specify supported Go versions (latest Go 1.26 and the immediately preceding 1.25 or newer).
+- [ ] **R-1.2 GitHub Actions Permissions**: Enable "Read and write permissions" under `Settings > Actions > General > Workflow permissions` in the GitHub repository so `tagpr` and `goreleaser` can operate.
 
-### 2. 品質・セキュリティ基準
-- [ ] **R-2.1 セキュアロギング**: `main.go` にて `slog` のマスキング処理が実装されており、ログへの機密情報漏洩が防止されていること。
-- [ ] **R-2.2 静的解析のクリア**: `make lint` を実行し、すべての静的解析警告がないクリーンな状態であること。
-- [ ] **R-2.3 脆弱性診断のクリア**: `make vulncheck` を実行し、パッケージ脆弱性がないこと。
-- [ ] **R-2.4 テストとビルドの保証**: `make test` および `make build` が正常にパスすること。
-- [ ] **R-2.5 自動リリースの統合**: `.tagpr` および `.goreleaser.yaml`、各種GitHub Actionsワークフローが配置され、リリースフローが定義されていること。
-- [ ] **R-2.6 単体テスト(UT)の網羅**: 実装されたすべての関数・メソッドおよび主要ロジックに対して、対応する単体テスト（UT）が作成されパスしていること。
-- [ ] **R-2.7 テスト品質の自動検証**: `TestMain` での goroutine リーク検出（`goleak`）および `golangci-lint` でのテスト品質監査（`paralleltest` / `testifylint` / `tparallel`）が設定され、テストコードの品質が担保されていること。
-- [ ] **R-2.8 ライセンス＆作成者ヘッダーの自動監査**: `make license-check` を通して Go ソースファイルのライセンス・作成者ヘッダーの欠落を自動検証でき、`make license-add` で自動付与できること。
-- [ ] **R-2.9 E2Eテストの実装**: Web APIやCLIの主要なユースケース（ユーザーフロー）を検証するためのE2E（エンドツーエンド）テスト、またはそれに準ずる統合テストが実装されパスしていること（同梱スキル `golang-e2e-testing` の指針に準拠）。
-- [ ] **R-2.10 OpenAPI 駆動開発の準拠**: `api/openapi.yaml` から `oapi-codegen` でコードを自動生成し、CIでの差分チェックが正常に通ること。
-- [ ] **R-2.11 データベースアクセス (ent + SQLite)**: CGOを必要としない純粋な Go 実装の SQLite ドライバーを使用して、`ent` ORM 経由でデータベースアクセスおよび自動マイグレーションが動作すること。
-- [ ] **R-2.12 Bearer 認証ミドルウェア**: `Authorization: Bearer` トークンを検証する Gin ミドルウェアが実装され、E2Eテストで検証されていること。
-- [ ] **R-2.13 HTTPS & 自動証明書更新 (autocert)**: Let's Encrypt / autocert および HSTS/HTTPS リダイレクト機能が実装されていること。
+### 2. Quality & Security Standards
+- [ ] **R-2.1 Secure Logging**: Implement `slog` secret masking in `main.go` to prevent sensitive data leakage in logs.
+- [ ] **R-2.2 Clean Static Analysis**: Run `make lint` and confirm zero static analysis warnings.
+- [ ] **R-2.3 Clean Vulnerability Scan**: Run `make vulncheck` and confirm zero package vulnerabilities.
+- [ ] **R-2.4 Verified Tests & Build**: Ensure both `make test` and `make build` pass cleanly.
+- [ ] **R-2.5 Automated Release Integration**: Configure `.tagpr`, `.goreleaser.yaml`, and GitHub Actions workflows to define the release pipeline.
+- [ ] **R-2.6 Unit Test (UT) Coverage**: Create and pass unit tests covering all implemented functions, methods, and core logic.
+- [ ] **R-2.7 Automated Test Quality Verification**: Configure goroutine leak detection (`goleak`) in `TestMain` and test quality linters (`paralleltest` / `testifylint` / `tparallel`) in `golangci-lint` to ensure high test code quality.
+- [ ] **R-2.8 Automated License & Author Header Audit**: Verify missing license/author headers in Go source files via `make license-check` and auto-insert them via `make license-add`.
+- [ ] **R-2.9 E2E Test Implementation**: Implement and pass E2E (end-to-end) or equivalent integration tests verifying primary Web API or CLI user flows (following the bundled `golang-e2e-testing` skill guidelines).
+- [ ] **R-2.10 OpenAPI-Driven Development**: Auto-generate code from `api/openapi.yaml` using `oapi-codegen` and pass CI diff checks cleanly.
+- [ ] **R-2.11 Database Access (ent + SQLite)**: Ensure database access and automatic migrations work via `ent` ORM using a pure-Go SQLite driver without CGO.
+- [ ] **R-2.12 Bearer Authentication Middleware**: Implement a Gin middleware that validates `Authorization: Bearer` tokens and verify it with E2E tests.
+- [ ] **R-2.13 HTTPS & Automatic Certificate Renewal (autocert)**: Implement Let's Encrypt / autocert support along with HSTS and HTTPS redirection.
 
 ---
 
-## 📈 自己評価結果
+## 📈 Self-Evaluation Results
 
-- **合計要件数**: 15
-- **達成要件数**: 0 / 15
-- **適合率 (達成数/15)**: 0.00 %
+- **Total Requirements**: 15
+- **Completed Requirements**: 0 / 15
+- **Compliance Rate (Completed/15)**: 0.00 %
 ```
 
-### ② 初期 ADR テンプレート (`docs/adr/0001-initial-setup.md`)
+### 2. Initial ADR Template (`docs/adr/0001-initial-setup.md`)
 ```markdown
-# ADR 0001: 新規リポジトリへの組織カスタムスキル導入
+# ADR 0001: Adoption of Organization Custom Skills in New Repository
 
-## ステータス
-提案中 (Proposed) / 承認済み (Accepted)
+## Status
+Proposed / Accepted
 
-## コンテキスト
-組織の品質基準、Go設計ベストプラクティス、およびセキュリティガバナンスを本リポジトリで統一して遵守するために、組織カスタムスキルおよび自己評価（Evals）の仕組みを導入する必要があります。
+## Context
+To consistently enforce organizational quality standards, Go design best practices, and security governance in this repository, we need to introduce organization custom skills and a self-evaluation (Evals) framework.
 
-## 意思決定
-以下の仕組みをリポジトリへ組み込み、エージェントによる開発ライフサイクル全体で適合検証を行います。
-1. `.claude/skills/` による個別スキルの定義。
-2. `make self-eval` による要件チェックリストの自動同期。
-3. `make test` による単体・E2Eテストの自動化。
+## Decision
+We will integrate the following mechanisms into the repository to verify compliance throughout the agent-driven development lifecycle:
+1. Define individual skills under `.claude/skills/`.
+2. Automatically synchronize the requirements checklist via `make self-eval`.
+3. Automate unit and E2E testing via `make test`.
 
-## 結果
-- スキルに準拠したセキュアで信頼性の高いGoアプリケーションおよびインフラ設定が自動検証可能になります。
-- 品質検査官による `inspection_report.md` の生成により、リリースごとの網羅性が客観的に証明されます。
+## Consequences
+- Secure, reliable Go applications and infrastructure configurations conforming to the skills can be automatically verified.
+- Generating `inspection_report.md` via the quality inspector objectively demonstrates completeness for every release.
 ```

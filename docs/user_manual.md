@@ -1,203 +1,205 @@
-# Musubi ユーザー利用マニュアル (User Manual & Operations Guide)
+# Musubi User Manual
 
-**SNMP Scenario Orchestrator (Musubi)** は、複数の SNMP Agent（ネットワーク機器）に対してシナリオベースで自動試験・状態監視・イベント駆動制御を実行する OSS ネットワーク試験・運用自動化基盤です。
+> **Language:** **English** | [日本語](user_manual.ja.md)
 
-本ドキュメントは、Musubi を初めて導入するエンジニアから、日常的にシナリオ作成・実行・システム運用を行うオペレーターまでを対象とした総合利用マニュアルです。
+**SNMP Scenario Orchestrator (Musubi)** is an open-source network testing and operational automation platform that executes scenario-based automated tests, state monitoring, and event-driven control across multiple SNMP Agents (network devices).
 
----
-
-## 📑 目次
-
-1. [Musubi の概要と基本コンセプト](#1-musubi-の概要と基本コンセプト)
-2. [クイックスタート & 環境構築](#2-クイックスタート--環境構築)
-   - 2.1 [前提条件](#21-前提条件)
-   - 2.2 [Docker Compose による即時起動 (推奨)](#22-docker-compose-による即時起動-推奨)
-   - 2.3 [SQLite モードでのスタンドアロン起動 & 設定管理](#23-sqlite-モードでのスタンドアロン起動--設定管理)
-   - 2.4 [スタンドアロン E2E 自動検証スクリプトの実行](#24-スタンドアロン-e2e-自動検証スクリプトの実行)
-   - 2.5 [ワンコマンドでのローカルスタンドアロン起動 (make run)](#25-ワンコマンドでのローカルスタンドアロン起動-make-run)
-3. [認証プロファイルとターゲット機器の管理](#3-認証プロファイルとターゲット機器の管理)
-4. [シナリオ作成パーフェクトガイド (DSL & CEL 仕様)](#4-シナリオ作成パーフェクトガイド-dsl--cel-仕様)
-5. [シナリオの登録・実行・進捗監視・オンデマンド実行](#5-シナリオの登録実行進捗監視オンデマンド実行)
-   - 5.1 [シナリオの登録 (Import)](#51-シナリオの登録-import)
-   - 5.2 [シナリオの実行 (Run Job)](#52-シナリオの実行-run-job)
-   - 5.3 [ジョブの進捗確認・ログ取得・強制キャンセル](#53-ジョブの進捗確認ログ取得強制キャンセル)
-   - 5.4 [SSE によるリアルタイムストリーム購読](#54-sse-server-sent-events-によるリアルタイムストリーム購読)
-   - 5.5 [オンデマンド・ワンショット シナリオ直接実行 (Ad-hoc Execution)](#55-オンデマンドワンショット-シナリオ直接実行-ad-hoc-execution)
-6. [監視ダッシュボード & 可視化 (Grafana & HTMX スタンドアロン Web UI)](#6-監視ダッシュボード--可視化-grafana--htmx-スタンドアロン-web-ui)
-   - 6.1 [Grafana 対話型フィルター](#61-ダッシュボード上部の対話型フィルター-ユーザー指定)
-   - 6.2 [Grafana 大量レコードのページネーション](#62-大量レコード-2000-件-のスムーズな表示とページネーション)
-   - 6.3 [Grafana 提供パネル一覧](#63-提供パネル一覧)
-   - 6.4 [スタンドアロン HTMX Web フロントエンド (musubi-web)](#64-スタンドアロン-htmx-web-フロントエンド-musubi-web)
-7. [運用・保守・ライフサイクル管理](#7-運用保守ライフサイクル管理)
-   - 7.1 [定期ログパージ & 保持期間管理](#71-定期ログパージ--保持期間管理)
-   - 7.2 [孤立シナリオのクリーンアップ](#72-孤立シナリオのクリーンアップ)
-   - 7.3 [ターゲット機器の安全な削除フロー](#73-ターゲット機器の安全な削除フロー)
-   - 7.4 [システムバックアップ & リストア](#74-システムバックアップ--リストア-system-backup--restore)
-8. [トラブルシューティング & FAQ](#8-トラブルシューティング--faq)
-9. [ユーザー体験 (UX/DX) 向上のためのベストプラクティス](#9-ユーザー体験-uxdx-向上のためのベストプラクティス)
+This document is a comprehensive user manual covering everything from initial setup for first-time engineers to daily scenario authoring, execution, and system operations for operators.
 
 ---
 
-## 1. Musubi の概要と基本コンセプト
+## 📑 Table of Contents
 
-### 1.1 Musubi が解決する課題
-* **エアギャップ環境での自律試験**: インターネット接続のないセキュアな検証ラボ環境でも、外部依存ゼロ（単一バイナリ / Docker コンテナ）で完結動作します。
-* **Trap/Inform 連動のリアルタイム検証**: 定期ポーリング待ちのタイムラグを排除し、機器から送信される SNMP Trap / Inform をミリ秒単位で検知してシナリオを即座に進捗させます。
-* **CEL (Common Expression Language) による宣言的状態評価**: 複雑なスクリプトを書くことなく、`raw['spine1']['IF-MIB::ifOperStatus.1'] == 'up'` のような宣言的な式で合否判定が可能です。
-* **排他ロックとライフサイクル保護**: 複数エンジニアや並行テストによるターゲット機器の競合を Lease Lock（リースロック）で防ぎ、設定変更中の機器破壊や誤操作を未然に防止します。
+1. [Musubi Overview & Core Concepts](#1-musubi-overview--core-concepts)
+2. [Quick Start & Environment Setup](#2-quick-start--environment-setup)
+   - 2.1 [Prerequisites](#21-prerequisites)
+   - 2.2 [Instant Startup with Docker Compose (Recommended)](#22-instant-startup-with-docker-compose-recommended)
+   - 2.3 [Standalone Startup in SQLite Mode & Configuration Management](#23-standalone-startup-in-sqlite-mode--configuration-management)
+   - 2.4 [Running the Standalone E2E Verification Script](#24-running-the-standalone-e2e-verification-script)
+   - 2.5 [One-Command Local Standalone Startup (make run)](#25-one-command-local-standalone-startup-make-run)
+3. [Managing Credential Profiles & Target Devices](#3-managing-credential-profiles--target-devices)
+4. [Complete Scenario Authoring Guide (DSL & CEL Specification)](#4-complete-scenario-authoring-guide-dsl--cel-specification)
+5. [Scenario Registration, Execution, Progress Monitoring & Ad-hoc Execution](#5-scenario-registration-execution-progress-monitoring--ad-hoc-execution)
+   - 5.1 [Registering a Scenario (Import)](#51-registering-a-scenario-import)
+   - 5.2 [Executing a Scenario (Run Job)](#52-executing-a-scenario-run-job)
+   - 5.3 [Checking Job Progress, Fetching Logs & Force Cancellation](#53-checking-job-progress-fetching-logs--force-cancellation)
+   - 5.4 [Real-Time Stream Subscription via SSE (Server-Sent Events)](#54-real-time-stream-subscription-via-sse-server-sent-events)
+   - 5.5 [On-Demand One-Shot Direct Scenario Execution (Ad-hoc Execution)](#55-on-demand-one-shot-direct-scenario-execution-ad-hoc-execution)
+6. [Monitoring Dashboard & Visualization (Grafana & Standalone HTMX Web UI)](#6-monitoring-dashboard--visualization-grafana--standalone-htmx-web-ui)
+   - 6.1 [Interactive Filters at the Top of the Dashboard (User-Specified)](#61-interactive-filters-at-the-top-of-the-dashboard-user-specified)
+   - 6.2 [Smooth Display & Pagination for Large Record Sets (2000+ Records)](#62-smooth-display--pagination-for-large-record-sets-2000-records)
+   - 6.3 [Available Panels](#63-available-panels)
+   - 6.4 [Standalone HTMX Web Frontend (musubi-web)](#64-standalone-htmx-web-frontend-musubi-web)
+7. [Operations, Maintenance & Lifecycle Management](#7-operations-maintenance--lifecycle-management)
+   - 7.1 [Log Retention Operations (In-Process Cleaner Worker & Purging)](#71-log-retention-operations-in-process-cleaner-worker--purging)
+   - 7.2 [Orphan Scenario Detection & Automatic Cleanup](#72-orphan-scenario-detection--automatic-cleanup)
+   - 7.3 [Safe Target Device Deletion Workflow](#73-safe-target-device-deletion-workflow)
+   - 7.4 [System Backup & Restore](#74-system-backup--restore)
+8. [Troubleshooting & FAQ](#8-troubleshooting--faq)
+9. [Best Practices for User Experience (UX/DX)](#9-best-practices-for-user-experience-uxdx)
 
-### 1.2 主要コンセプト用語集
+---
+
+## 1. Musubi Overview & Core Concepts
+
+### 1.1 Problems Musubi Solves
+* **Autonomous Testing in Air-Gapped Environments**: Runs completely self-contained with zero external dependencies (single binary or Docker container), even in secure, isolated lab environments without internet access.
+* **Real-Time Trap/Inform-Driven Verification**: Eliminates the latency of periodic polling by detecting SNMP Trap / Inform messages sent from devices within milliseconds and advancing scenarios immediately.
+* **Declarative State Evaluation with CEL (Common Expression Language)**: Evaluate pass/fail conditions using concise declarative expressions such as `raw['spine1']['IF-MIB::ifOperStatus.1'] == 'up'` instead of writing complex imperative scripts.
+* **Exclusive Locking & Lifecycle Protection**: Prevents target device contention across multiple engineers and concurrent test runs via Lease Locks, protecting devices from misconfiguration or accidental disruption during changes.
+
+### 1.2 Core Concept Glossary
 
 ```mermaid
 graph LR
-    Credential[CredentialProfile\nSNMP v2c/v3認証情報] --> Target[Target Device\nネットワーク機器]
-    Target --> LeaseLock[Target Lease Lock\n実行中排他制御]
-    Scenario[Scenario DSL\nYAML定義ファイル] --> Job[Job Execution\nシナリオ実行インスタンス]
+    Credential[CredentialProfile\nSNMP v2c/v3 Credentials] --> Target[Target Device\nNetwork Device]
+    Target --> LeaseLock[Target Lease Lock\nExecution Mutual Exclusion]
+    Scenario[Scenario DSL\nYAML Definition File] --> Job[Job Execution\nScenario Execution Instance]
     Job --> LeaseLock
     Target --> SNMPCollector[SNMP Collector\nTrap/Inform/Polling]
     SNMPCollector --> StateRepo[State Repository\nRaw / Derived State]
-    StateRepo --> CELEvaluator[CEL Evaluator\nwait.until 条件判定]
+    StateRepo --> CELEvaluator[CEL Evaluator\nwait.until Evaluation]
     CELEvaluator --> Job
 ```
 
-| 用語 | 説明 |
+| Term | Description |
 | :--- | :--- |
-| **Target (ターゲット)** | 試験・監視対象となるネットワーク機器（ルータ、スイッチ、ファイアウォール、サーバー等）。ホスト名/IP、ポート、状態を保持します。 |
-| **CredentialProfile (認証プロファイル)** | SNMP v1, v2c (Community), v3 (USM: MD5/SHA/SHA256, DES/AES) の接続クレデンシャル定義。複数のターゲットで共有可能。 |
-| **Scenario DSL (シナリオDSL)** | 試験手順を YAML で記述した定義体。実行に必要なターゲットロック、入力パラメータ、ステップ手順、Teardown を定義します。 |
-| **Job (ジョブ)** | シナリオを実行した際の実行単位（インスタンス）。実行ステータス（`QUEUED`, `RUNNING`, `SUCCESS`, `FAILED`, `ABORTED`）や各ステップの結果を記録します。 |
-| **State Repository (状態リポジトリ)** | 機器から収集された最新の SNMP 状態（`Raw State`）や、複数状態を集約した派生状態（`Derived State`）をメモリ上でインデックス管理するストア。 |
-| **CEL (Common Expression Language)** | Google が開発した高速・安全な式評価言語。シナリオの `wait.until` 条件判定に採用されています。 |
-| **Notification Hub** | 状態変化やジョブ進捗イベントを SSE (Server-Sent Events) や Long-Polling でリアルタイム配信するPubSubエンジン。 |
+| **Target** | A network device under test or monitoring (router, switch, firewall, server, etc.). Stores hostname/IP, port, and operational status. |
+| **CredentialProfile** | SNMP connection credential definition for v1, v2c (Community), or v3 (USM: MD5/SHA/SHA256, DES/AES). Can be shared across multiple targets. |
+| **Scenario DSL** | A test procedure written in YAML. Defines required target locks, input parameters, execution steps, and teardown procedures. |
+| **Job** | An execution instance of a scenario. Records execution status (`QUEUED`, `RUNNING`, `SUCCESS`, `FAILED`, `ABORTED`) and the outcome of each step. |
+| **State Repository** | An in-memory indexed store managing the latest SNMP states collected from devices (`Raw State`) and aggregated/computed states (`Derived State`). |
+| **CEL (Common Expression Language)** | A fast, safe expression evaluation language developed by Google, used for `wait.until` condition evaluation in scenarios. |
+| **Notification Hub** | A Pub/Sub engine that streams state changes and job progress events in real time via SSE (Server-Sent Events) and Long-Polling. |
 
 ---
 
-## 2. クイックスタート & 環境構築
+## 2. Quick Start & Environment Setup
 
-### 2.1 前提条件
-* **Docker & Docker Compose** (推奨環境: Docker 24.0+, Docker Compose v2.20+)
-* または **Go 1.22+** (Docker なしでローカル起動・開発する場合)
-* ※ Docker が使用できない隔離環境でも、Musubi は組み込み SQLite により単体で完全自律稼働します。
+### 2.1 Prerequisites
+* **Docker & Docker Compose** (Recommended: Docker 24.0+, Docker Compose v2.20+)
+* Or **Go 1.22+** (for local execution and development without Docker)
+* Note: Even in isolated environments where Docker is unavailable, Musubi runs fully autonomously as a standalone process using embedded SQLite.
 
 ---
 
-### 2.2 Docker Compose による即時起動 (推奨)
+### 2.2 Instant Startup with Docker Compose (Recommended)
 
-リポジトリルートで以下のコマンドを実行するだけで、Musubi Server、Mock SNMP Agent、VictoriaMetrics (TSDB)、Grafana が自動構成されて起動します。
+Run the following command from the repository root to automatically build and launch Musubi Server, Mock SNMP Agent, VictoriaMetrics (TSDB), and Grafana:
 
 ```bash
-# コンテナのビルドおよびバックグラウンド起動
+# Build containers and start them in the background
 docker compose up -d --build
 ```
 
-#### 起動サービスのポート一覧
+#### Service Port Reference
 
-| サービス名 | ポート | プロトコル | 用途 |
+| Service Name | Port | Protocol | Purpose |
 | :--- | :--- | :--- | :--- |
-| **musubi-server** | `8080` | HTTP | Musubi REST API, SSE ストリーム, `/metrics` エンドポイント |
-| **musubi-server** | `162` | UDP | SNMP Trap / Inform 受信リスナー (ポートマッピング: `162:162/udp`) |
-| **mock-snmp-agent** | `161` | UDP | 純Go 実装のテスト用 SNMP Mock エージェント |
-| **victoriametrics** | `8428` | HTTP | 高性能 TSDB（Prometheus 互換メトリクス収集・保存） |
-| **grafana** | `3000` | HTTP | リアルタイム可視化ダッシュボード (`http://localhost:3000`) |
-| **postgres** | `5432` | TCP | リレーショナル永続化ストレージ (`musubi/musubi_secret`) |
+| **musubi-server** | `8080` | HTTP | Musubi REST API, SSE streams, `/metrics` endpoint |
+| **musubi-server** | `162` | UDP | SNMP Trap / Inform receiver listener (port mapping: `162:162/udp`) |
+| **mock-snmp-agent** | `161` | UDP | Pure-Go mock SNMP agent for testing |
+| **victoriametrics** | `8428` | HTTP | High-performance TSDB (Prometheus-compatible metrics collection and storage) |
+| **grafana** | `3000` | HTTP | Real-time visualization dashboard (`http://localhost:3000`) |
+| **postgres** | `5432` | TCP | Relational persistence storage (`musubi/musubi_secret`) |
 
 ```bash
-# 健全性確認 (Health Check)
+# Health check
 curl -s http://localhost:8080/v1/system/healths | jq .
 ```
 
 ---
 
-### 2.3 SQLite モードでのスタンドアロン起動 & 設定管理
+### 2.3 Standalone Startup in SQLite Mode & Configuration Management
 
-外部 RDBMS やコンテナ環境のないエアギャップ環境や軽量テスト環境では、SQLite を使用して単一プロセスで稼働させることができます。
+In air-gapped or lightweight test environments without an external RDBMS or container runtime, Musubi can run as a single process backed by SQLite.
 
-#### 1. ビルド & 設定ファイルの準備
+#### 1. Build & Prepare Configuration File
 ```bash
-# 全バイナリの一括コンパイル (bin/ に musubi-server, musubi-cli, mock-snmp-agent, musubi-web が生成されます)
+# Compile all binaries (outputs musubi-server, musubi-cli, mock-snmp-agent, musubi-web into bin/)
 make build
 
-# 設定ファイルのひな型をコピー
+# Copy the example configuration template
 cp config.example.yaml config.yaml
 ```
 
-#### 2. `config.yaml` の主要設定項目
+#### 2. Key `config.yaml` Settings
 ```yaml
 server:
-  port: 8080             # HTTP REST / SSE API ポート
-  snmp_trap_port: 162    # SNMP Trap / Inform 受信ポート (管理者権限不要な場合は 1162 等に変更可)
+  port: 8080             # HTTP REST / SSE API port
+  snmp_trap_port: 162    # SNMP Trap / Inform listening port (can be changed to e.g. 1162 if non-root)
 
 database:
-  driver: "sqlite3"      # "sqlite3" または "postgres"
+  driver: "sqlite3"      # "sqlite3" or "postgres"
   dsn: "file:./data/musubi.db?cache=shared&_fk=1"
 
 backup:
-  enabled: true          # インプロセス定期自動バックアップ
-  interval: "1h"         # バックアップ間隔 (1h, 24h 等)
-  dir: "./backups"       # アーカイブ出力先ディレクトリ
-  max_keep: 7            # 保持世代数 (超過分は自動ローテーション削除)
+  enabled: true          # In-process scheduled automatic backup
+  interval: "1h"         # Backup interval (e.g. 1h, 24h)
+  dir: "./backups"       # Archive output directory
+  max_keep: 7            # Maximum retained generations (older archives are rotated out automatically)
 
 retention:
-  enabled: true          # ログリテンション定期パージ
+  enabled: true          # Scheduled log retention purge
   interval: "24h"
   days: 30
 ```
 
-#### 3. サーバーと Mock Agent の起動
+#### 3. Start the Server and Mock Agent
 ```bash
-# Musubi サーバーの起動 (設定ファイルまたはデフォルト値で自動起動)
+# Start Musubi Server (automatically loads config.yaml or falls back to defaults)
 ./bin/musubi-server
 
-# 別ターミナルで検証用 Mock SNMP Agent を起動
+# In another terminal, start the Mock SNMP Agent for testing
 ./bin/mock-snmp-agent
 ```
 
 > [!TIP]
-> **環境変数による上書き設定**:
-> 設定ファイルを作らずとも、環境変数で即座に設定を注入できます：
+> **Environment Variable Overrides**:
+> You can inject configuration directly via environment variables without creating a config file:
 > ```bash
 > DATABASE_DRIVER=sqlite3 DATABASE_DSN="file:./data/musubi.db?cache=shared&_fk=1" PORT=8080 ./bin/musubi-server
 > ```
-> PostgreSQL へ切り替える場合は以下のように指定します：
+> To switch to PostgreSQL, specify:
 > ```bash
 > DATABASE_DRIVER=postgres DATABASE_DSN="postgres://musubi:musubi_secret@localhost:5432/musubi?sslmode=disable" ./bin/musubi-server
 > ```
 
 ---
 
-### 2.4 スタンドアロン E2E 自動検証スクリプトの実行
+### 2.4 Running the Standalone E2E Verification Script
 
-外部コンテナに依存せず、Musubi Server、Mock SNMP Agent、CLI をローカルで一時起動し、ターゲット登録・Ping 疎通・シナリオ実行・障害注入・バックアップ取得・データ破壊後のリストア復旧までをワンコマンドで自動検証できます：
+Without relying on external containers, you can temporarily launch Musubi Server, Mock SNMP Agent, and the CLI locally to run a full end-to-end automated verification — covering target registration, Ping reachability, scenario execution, fault injection, backup creation, and restore recovery after simulated data corruption — with a single command:
 
 ```bash
 make sqlite-e2e
 ```
 
-全ステップが正常終了すると `All SQLite E2E tests passed successfully!` と表示されます。
+When all steps complete successfully, `All SQLite E2E tests passed successfully!` is displayed.
 
 ---
 
-### 2.5 ワンコマンドでのローカルスタンドアロン起動 (make run)
+### 2.5 One-Command Local Standalone Startup (make run)
 
-コンテナスタックなしで、Mock SNMP Agent、Musubi サーバー（SQLite）、および HTMX Web フロントエンドを一括起動してブラウザから即座に動作確認したい場合は、以下のワンコマンドを実行します：
+To launch the Mock SNMP Agent, Musubi Server (SQLite), and the HTMX Web frontend all at once without a container stack and verify behavior immediately in your browser, run:
 
 ```bash
 make run
 ```
 
-起動後、自動で `bin/` へのビルドが行われ、ポート競合の自動回避（8080 が他プロセスで使用中の場合は自動で 18080 を使用）および初期ターゲット `spine1` の投入が完了し、`http://localhost:3001` で Web ダッシュボードが利用可能になります。終了時は `Ctrl + C` を押すことで全プロセスが安全に停止します。
+This command automatically builds binaries into `bin/`, resolves port conflicts automatically (switching to port `18080` if `8080` is already in use by another process), seeds the initial target `spine1`, and serves the Web dashboard at `http://localhost:3001`. Press `Ctrl + C` to gracefully stop all processes.
 
 ---
 
-## 3. 認証プロファイルとターゲット機器の管理
+## 3. Managing Credential Profiles & Target Devices
 
-### 3.1 認証プロファイル (CredentialProfile) の作成
+### 3.1 Creating a Credential Profile
 
-ターゲット機器へ接続するための SNMP 認証情報を登録します。
+Register the SNMP authentication credentials used to connect to target devices.
 
-#### CLI による作成
+#### Creating via CLI
 ```bash
-# SNMP v3 (AuthPriv) 認証プロファイルの作成
+# Create an SNMP v3 (AuthPriv) credential profile
 ./bin/musubi-cli credentials create \
   --name "v3-core-admin" \
   --version "v3" \
@@ -208,14 +210,14 @@ make run
   --priv-proto "AES" \
   --priv-pass "PrivPassword123!"
 
-# SNMP v2c (Community) 認証プロファイルの作成
+# Create an SNMP v2c (Community) credential profile
 ./bin/musubi-cli credentials create \
   --name "v2c-public" \
   --version "v2c" \
   --community "public"
 ```
 
-#### REST API による作成
+#### Creating via REST API
 ```bash
 curl -X POST http://localhost:8080/v1/credentials \
   -H "Content-Type: application/json" \
@@ -233,10 +235,10 @@ curl -X POST http://localhost:8080/v1/credentials \
 
 ---
 
-### 3.2 ターゲット機器 (Target) の登録
+### 3.2 Registering a Target Device
 
 ```bash
-# CLI によるターゲット登録
+# Register a target via CLI
 ./bin/musubi-cli targets create \
   --name "spine1" \
   --host "192.168.10.1" \
@@ -244,11 +246,11 @@ curl -X POST http://localhost:8080/v1/credentials \
   --credential "v3-core-admin" \
   --labels "role=spine,site=dc1,model=switch-x"
 
-# 疎通確認 (SNMP Ping)
+# Verify connectivity (SNMP Ping)
 ./bin/musubi-cli targets ping --name "spine1"
 ```
 
-#### REST API によるターゲット登録
+#### Registering a Target via REST API
 ```bash
 curl -X POST http://localhost:8080/v1/targets \
   -H "Content-Type: application/json" \
@@ -267,79 +269,79 @@ curl -X POST http://localhost:8080/v1/targets \
 
 ---
 
-### 3.3 ターゲット機器のステータスとドレイン (Drain)
+### 3.3 Target Device Lifecycle & Draining
 
-ターゲット機器には以下のステータスが存在します：
+A target device transitions through the following statuses:
 
 ```
- ONLINE ──(Drain API)──> DRAINING ──(全Job完了)──> OFFLINE / DELETED
+ ONLINE ──(Drain API)──> DRAINING ──(All Jobs Done)──> OFFLINE / DELETED
     │
-    └──(Maintenance API)──> MAINTENANCE (試験停止・ロック拒否)
+    └──(Maintenance API)──> MAINTENANCE (Tests Suspended / Lock Rejected)
 ```
 
-1. **ONLINE**: 通常稼働状態。新規ジョブのロック獲得およびシナリオ実行が可能。
-2. **DRAINING (ドレイン)**: 計画メンテナンス用。**実行中のジョブ完了を待ちつつ、新規ジョブのロック獲得をブロック**します。
+1. **ONLINE**: Normal operating state. New jobs can acquire locks and execute scenarios.
+2. **DRAINING**: For planned maintenance. **Allows currently running jobs to finish while blocking new jobs from acquiring locks.**
    ```bash
-   # CLI でドレインを開始
+   # Initiate drain via CLI
    ./bin/musubi-cli targets drain --name "spine1"
    ```
-3. **MAINTENANCE**: メンテナンス中。事前検証 (Pre-flight) で直ちに `422 Unprocessable Entity` として拒否されます。
-4. **OFFLINE / DELETED**: 停止または削除済み。
+3. **MAINTENANCE**: Under maintenance. Pre-flight validation immediately rejects job submissions with `422 Unprocessable Entity`.
+4. **OFFLINE / DELETED**: Stopped or deleted.
 
 ---
 
-## 4. シナリオ作成パーフェクトガイド (DSL & CEL 仕様)
+## 4. Complete Scenario Authoring Guide (DSL & CEL Specification)
 
-Musubi では、試験手順をシンプルかつ可読性の高い **YAML DSL** で記述します。
+In Musubi, test procedures are authored in a clean, readable **YAML DSL**.
 
-### 4.1 シナリオ YAML の基本構造
+### 4.1 Basic Scenario YAML Structure
 
 ```yaml
 # ==============================================================================
-# シナリオ基本情報
+# Scenario Metadata
 # ==============================================================================
 name: "spine-linkdown-failover-test"
-description: "Spine1のインターフェース切断によるBGPフェイルオーバー検証"
+description: "Verify BGP failover triggered by bringing down a Spine1 interface"
 version: 1
 
 # ==============================================================================
-# ターゲット排他ロック (必須)
-# シナリオ開始時に排他リースロックを獲得し、終了時に自動解放します。
+# Target Exclusive Locks (Required)
+# Acquires exclusive lease locks at scenario start and releases them automatically upon completion.
 # ==============================================================================
 target_locks:
   - "spine1"
   - "spine2"
 
 # ==============================================================================
-# 動的入力パラメータ定義 (CLIやAPIから実行時に上書き可能)
+# Dynamic Input Parameters (Overridable at runtime via CLI or API)
 # ==============================================================================
 inputs:
   target_interface:
     type: "string"
-    description: "試験対象のインターフェースOIDインデックス"
+    description: "Target interface OID index under test"
     default: "1"
     required: true
   wait_timeout:
     type: "string"
-    description: "状態収束待ちの最大タイムアウト時間"
+    description: "Maximum timeout waiting for state convergence"
     default: "10s"
 
 # ==============================================================================
-# メイン試験ステップ (上から順に実行)
+# Main Test Steps (Executed sequentially from top to bottom)
 # ==============================================================================
 steps:
-  # ステップ1: 初期状態の確認 (リンクが UP であること)
+  # Step 1: Verify initial state (link is UP)
   - id: "step1_verify_initial_link_up"
-    name: "初期リンク稼働状態の確認"
+    name: "Verify initial link operational status"
     target: "spine1"
     wait:
       until: "raw['spine1']['IF-MIB::ifOperStatus.' + inputs.target_interface] == 'up' || raw['spine1']['1.3.6.1.2.1.2.2.1.8.' + inputs.target_interface] == 1"
       timeout: "${inputs.wait_timeout}"
       interval: "200ms"
 
-  # ステップ2: SNMP SET による意図的なリンクダウン発生 (障害注入)
+  # Step 2: Inject intentional link-down via SNMP SET (fault injection)
   - id: "step2_inject_link_down"
-    name: "Spine1 インターフェースの意図的ダウン (ifAdminStatus=down)"
+    name: "Intentionally shut down Spine1 interface (ifAdminStatus=down)"
     target: "spine1"
     action: "action.snmp_set"
     params:
@@ -348,9 +350,9 @@ steps:
       value: 2                                               # 2 = down
     ignore_error: false
 
-  # (オプション) ステップ2.5: SNMP Bulk-Get によるインターフェースMIB一括取得
+  # (Optional) Step 2.5: Bulk-fetch interface MIB table via SNMP Bulk-Get
   # - id: "step2_5_bulk_get_interfaces"
-  #   name: "IF-MIB テーブルの一括取得"
+  #   name: "Bulk-fetch IF-MIB table"
   #   target: "spine1"
   #   action: "action.snmp_bulk_get"
   #   params:
@@ -358,18 +360,18 @@ steps:
   #     non_repeaters: 0
   #     max_repetitions: 10
 
-  # ステップ3: Trap または Polling によるリンクダウンの検知待ち
+  # Step 3: Wait for link-down detection via Trap or Polling
   - id: "step3_wait_for_oper_status_down"
-    name: "リンクダウン検知の確認"
+    name: "Confirm link-down detection"
     target: "spine1"
     wait:
       until: "raw['spine1']['IF-MIB::ifOperStatus.' + inputs.target_interface] == 'down' || raw['spine1']['1.3.6.1.2.1.2.2.1.8.' + inputs.target_interface] == 2"
       timeout: "5s"
       interval: "100ms"
 
-  # ステップ4: 対向機 (Spine2) への経路切り替え確認
+  # Step 4: Verify route failover to peer device (Spine2)
   - id: "step4_verify_failover_route"
-    name: "Spine2 のアクティブ経路昇格確認"
+    name: "Confirm Spine2 promotion to active route"
     target: "spine2"
     wait:
       until: "derived['cluster.primary_spine'] == 'spine2'"
@@ -377,12 +379,12 @@ steps:
       interval: "500ms"
 
 # ==============================================================================
-# クリーンアップ / ロールバック手順 (Teardown)
-# stepsが途中で失敗またはタイムアウトした場合でも、必ず最後に実行されます。
+# Cleanup / Rollback Procedure (Teardown)
+# Guaranteed to run at the end even if a step fails or times out.
 # ==============================================================================
 teardown:
   - id: "teardown_restore_link"
-    name: "Spine1 インターフェースの復旧 (ifAdminStatus=up)"
+    name: "Restore Spine1 interface (ifAdminStatus=up)"
     target: "spine1"
     action: "action.snmp_set"
     params:
@@ -394,48 +396,48 @@ teardown:
 
 ---
 
-### 4.2 CEL (Common Expression Language) 式リファレンス
+### 4.2 CEL (Common Expression Language) Expression Reference
 
-`wait.until` 条件式では、高速かつ型安全な Google CEL 式を使用します。
+`wait.until` conditions are evaluated using fast, type-safe Google CEL expressions.
 
-#### 使用可能な組み込みスコープ
+#### Available Built-in Scopes
 
-| スコープ | 説明 | 記法例 |
+| Scope | Description | Example |
 | :--- | :--- | :--- |
-| `raw['<target>']['<oid_or_name>']` | 指定ターゲットの最新 SNMP 取得値（Trap/Inform/Get で随時更新） | `raw['spine1']['IF-MIB::ifOperStatus.1'] == 'up'` |
-| `derived['<key>']` | システム内で集約・計算された派生ステータス | `derived['cluster.health'] == 'HEALTHY'` |
-| `inputs['<key>']` または `inputs.<key>` | シナリオ実行時に渡された動的入力値 | `raw['spine1']['status'] == inputs.expected_val` |
+| `raw['<target>']['<oid_or_name>']` | Latest SNMP value for the specified target (updated via Trap/Inform/Get) | `raw['spine1']['IF-MIB::ifOperStatus.1'] == 'up'` |
+| `derived['<key>']` | Aggregated or computed derived status maintained by the system | `derived['cluster.health'] == 'HEALTHY'` |
+| `inputs['<key>']` or `inputs.<key>` | Dynamic input value passed when executing the scenario | `raw['spine1']['status'] == inputs.expected_val` |
 
-#### よく使う CEL 演算子・関数一覧
+#### Common CEL Operators & Functions
 
 ```javascript
-// 1. 等値・比較演算
+// 1. Equality and comparison operators
 raw['spine1']['status'] == 1
 raw['spine1']['cpu_usage'] < 80.0
 raw['spine1']['bgp_peer_count'] >= inputs.min_peers
 
-// 2. 論理演算 (AND / OR / NOT)
+// 2. Logical operators (AND / OR / NOT)
 (raw['spine1']['link1'] == 'up') && (raw['spine2']['link1'] == 'up')
 raw['spine1']['oper'] == 'down' || raw['spine1']['admin'] == 'down'
 ! (raw['spine1']['is_rebooting'] == true)
 
-// 3. 文字列操作・正規表現
+// 3. String operations & regular expressions
 raw['spine1']['sysDescr'].contains("RouterOS")
 raw['spine1']['hostname'].startsWith("tokyo-core-")
 raw['spine1']['version'].matches("^v[0-9]+\\.[0-9]+")
 
-// 4. コレクション・リスト判定
+// 4. Collection / list membership
 raw['spine1']['active_vlan'] in [10, 20, 30]
 ```
 
 ---
 
-### 4.3 実務シナリオテンプレート集
+### 4.3 Practical Scenario Templates
 
-#### テンプレート 1: BGP ピア状態監視 & ルート収束テスト
+#### Template 1: BGP Peer State Monitoring & Route Convergence Test
 ```yaml
 name: "bgp-neighbor-established-check"
-description: "BGPピアがESTABLISHED状態(6)になり、経路数が規定値を超えることを検証"
+description: "Verify BGP peer reaches ESTABLISHED state (6) and route count exceeds threshold"
 target_locks: ["leaf1"]
 inputs:
   peer_ip:
@@ -451,10 +453,10 @@ steps:
       interval: "1s"
 ```
 
-#### テンプレート 2: CPU・メモリ高負荷アラート検知テスト
+#### Template 2: CPU & Memory High-Load Alert Verification Test
 ```yaml
 name: "cpu-load-threshold-check"
-description: "CPU使用率が閾値以下に安定していることを確認"
+description: "Verify CPU utilization remains stable below threshold"
 target_locks: ["spine1"]
 steps:
   - id: "check_cpu_utilization"
@@ -467,19 +469,19 @@ steps:
 
 ---
 
-## 5. シナリオの登録・実行・進捗監視
+## 5. Scenario Registration, Execution, Progress Monitoring & Ad-hoc Execution
 
-### 5.1 シナリオの登録 (Import)
+### 5.1 Registering a Scenario (Import)
 
-作成した YAML ファイルを Musubi サーバーに登録します。
+Register your authored YAML file with Musubi Server.
 
 ```bash
-# CLI によるシナリオ登録 (初回登録または更新)
+# Register or update a scenario via CLI
 ./bin/musubi-cli scenarios import --file ./scenarios/linkdown.yaml
 ```
 
 ```bash
-# REST API によるシナリオ登録
+# Register a scenario via REST API
 curl -X POST http://localhost:8080/v1/scenarios \
   -H "Content-Type: application/json" \
   -d '{
@@ -491,14 +493,14 @@ curl -X POST http://localhost:8080/v1/scenarios \
 
 ---
 
-### 5.2 シナリオの実行 (Run Job)
+### 5.2 Executing a Scenario (Run Job)
 
 ```bash
-# CLI で実行を開始
+# Start execution via CLI
 ./bin/musubi-cli scenarios run --name "spine-linkdown-failover-test"
 ```
 
-#### パラメータを指定して REST API で実行
+#### Executing via REST API with Input Parameters
 ```bash
 curl -X POST http://localhost:8080/v1/scenarios/spine-linkdown-failover-test/runs \
   -H "Content-Type: application/json" \
@@ -509,7 +511,7 @@ curl -X POST http://localhost:8080/v1/scenarios/spine-linkdown-failover-test/run
     }
   }'
 ```
-**レスポンス例 (`202 Accepted`):**
+**Example Response (`202 Accepted`):**
 ```json
 {
   "job_id": "job-7b9a2c-174839201",
@@ -522,31 +524,31 @@ curl -X POST http://localhost:8080/v1/scenarios/spine-linkdown-failover-test/run
 
 ---
 
-### 5.3 ジョブの進捗確認・ログ取得・強制キャンセル
+### 5.3 Checking Job Progress, Fetching Logs & Force Cancellation
 
 ```bash
-# ジョブの詳細ステータス確認
+# Inspect detailed job status
 ./bin/musubi-cli jobs status --id "job-7b9a2c-174839201"
 
-# ジョブのステップ実行ログの取得
+# Fetch step execution logs for a job
 ./bin/musubi-cli jobs logs --id "job-7b9a2c-174839201"
 
-# 実行中ジョブの安全な強制キャンセル (Teardownが自動実行されます)
+# Safely force-cancel a running job (automatically executes Teardown)
 ./bin/musubi-cli jobs cancel --id "job-7b9a2c-174839201"
 ```
 
 ---
 
-### 5.4 SSE (Server-Sent Events) によるリアルタイムストリーム購読
+### 5.4 Real-Time Stream Subscription via SSE (Server-Sent Events)
 
-フロントエンドや CI/CD スクリプトから、状態変化やステップ進捗をリアルタイム購読できます。
+Frontends and CI/CD scripts can subscribe to state transitions and step progress events in real time.
 
 ```bash
-# SSE ストリームの受信
+# Subscribe to the SSE stream
 curl -N http://localhost:8080/v1/events/stream
 ```
 
-**受信イベント例:**
+**Example Received Events:**
 ```json
 data: {"id":"evt-101","topic":"job.step_advanced","payload":{"job_id":"job-1","step_id":"step1_verify_initial_link_up","status":"SUCCESS"},"timestamp":"2026-08-22T14:30:02Z"}
 
@@ -555,26 +557,26 @@ data: {"id":"evt-102","topic":"state.transition","payload":{"target":"spine1","s
 
 ---
 
-### 5.5 オンデマンド・ワンショット シナリオ直接実行 (Ad-hoc Execution)
+### 5.5 On-Demand One-Shot Direct Scenario Execution (Ad-hoc Execution)
 
-日常の運用や一時的な疎通確認、CI/CD からのパトロール実行など、**「繰り返されない1回限りのテスト」** において、事前にシナリオカタログへ登録することなく、1度の API 呼び出しでインラインの YAML 定義を即時実行できます。
+For **one-off, non-repeating tests** such as daily operational checks, temporary reachability verifications, or CI/CD patrol runs, you can execute an inline YAML definition in a single API call without pre-registering it in the scenario catalog.
 
-#### 💡 特徴・メリット
-1. **カタログ汚染ゼロ**: `GET /v1/scenarios` の一覧にテンポラリな使い捨てシナリオが登録・蓄積されません。
-2. **完全なログ・証跡記録**:
-   - **Job 履歴 (`Job`)**: 実行ステータス、入出力、開始/終了時刻、所要時間をDBに完全保存。
-   - **状態遷移ログ (`StateTransitionLog`)**: SNMP Get, BulkGet, Set および Inform-Request による MIB 値変化をリアルタイム保存（Grafana で検索可能）。
-   - **監査ログ (`AuditLog`)**: 実行者、IP、対象機器、DSL構造の証跡を自動記録。
-   - **メトリクス**: Prometheus / VictoriaMetrics にジョブ実行メトリクスを自動反映。
-3. **同期 (`wait=true`) / 非同期 (`wait=false`) の両対応**:
-   - CLI スクリプトや curl で即座に成否・所要時間を受け取りたい場合は同期モード、長時間シナリオには非同期モードを選択可能。
+#### 💡 Key Features & Benefits
+1. **Zero Catalog Pollution**: Temporary one-shot scenarios are never registered or accumulated in `GET /v1/scenarios`.
+2. **Complete Logging & Audit Trail**:
+   - **Job History (`Job`)**: Persists execution status, inputs/outputs, start/end timestamps, and duration in the database.
+   - **State Transition Logs (`StateTransitionLog`)**: Records MIB value changes from SNMP Get, BulkGet, Set, and Inform-Request in real time (searchable in Grafana).
+   - **Audit Logs (`AuditLog`)**: Automatically records actor, client IP, target devices, and DSL structure as audit evidence.
+   - **Metrics**: Automatically exports job execution metrics to Prometheus / VictoriaMetrics.
+3. **Supports Both Synchronous (`wait=true`) & Asynchronous (`wait=false`) Modes**:
+   - Use synchronous mode when calling from CLI scripts or `curl` to receive immediate pass/fail status and duration, or asynchronous mode for long-running scenarios.
 
-#### REST API エンドポイント
-* **パス**: `POST /v1/scenarios/adhoc`
-* **認証**: Bearer JWT
+#### REST API Endpoint
+* **Path**: `POST /v1/scenarios/adhoc`
+* **Auth**: Bearer JWT
 
-#### 実行例 1: 同期実行 (ワンショットで即座に結果を取得)
-`"wait": true` を指定すると、全ステップの実行完了（または失敗）まで HTTP 接続を維持し、結果ステータスを即座に返却します。
+#### Example 1: Synchronous Execution (Immediate One-Shot Result)
+Setting `"wait": true` holds the HTTP connection open until all steps succeed (or fail) and returns the final status immediately.
 
 ```bash
 curl -X POST http://localhost:8080/v1/scenarios/adhoc \
@@ -589,7 +591,7 @@ curl -X POST http://localhost:8080/v1/scenarios/adhoc \
   }'
 ```
 
-**同期レスポンス例 (`200 OK`):**
+**Example Synchronous Response (`200 OK`):**
 ```json
 {
   "job_id": "job-adhoc-1757112000000000",
@@ -601,8 +603,8 @@ curl -X POST http://localhost:8080/v1/scenarios/adhoc \
 }
 ```
 
-#### 実行例 2: 非同期実行 (長時間ジョブ・進捗ストリーミング)
-`"wait": false`（デフォルト）の場合、即座に `202 Accepted` が返却され、SSE ストリームで進捗をリアルタイム追跡できます。
+#### Example 2: Asynchronous Execution (Long-Running Jobs & Progress Streaming)
+With `"wait": false` (the default), the API immediately returns `202 Accepted` so you can track progress in real time via SSE.
 
 ```bash
 curl -X POST http://localhost:8080/v1/scenarios/adhoc \
@@ -614,7 +616,7 @@ curl -X POST http://localhost:8080/v1/scenarios/adhoc \
   }'
 ```
 
-**非同期レスポンス例 (`202 Accepted`):**
+**Example Asynchronous Response (`202 Accepted`):**
 ```json
 {
   "job_id": "job-adhoc-1757112000000001",
@@ -625,127 +627,127 @@ curl -X POST http://localhost:8080/v1/scenarios/adhoc \
 }
 ```
 
-#### サンプルシナリオ解説 (`examples/scenarios/adhoc_8step_linkdown_recovery.yaml`)
-本機能向けに、**8 リクエスト以上（計10リクエスト）** かつ **SNMP Inform-Request 受信待ち** を含む実戦的なリンク障害・復旧テストサンプルを用意しています：
-- **Step 1-3**: システム情報（`sysDescr`, `sysName`）およびポート1の初期ステータス（`ifAdminStatus.1`, `ifOperStatus.1`）取得 (Get 3回)
-- **Step 4-5**: 全インターフェースカウンタおよびポート2の状態一括取得 (BulkGet 2回)
-- **Step 6**: ポート1の強制ダウン注入 (`action.snmp_set`, `ifAdminStatus.1 = 2`) (Set 1回)
-- **Step 7**: **エージェントからの SNMP Inform-Request（`ifOperStatus.1 == 2`）を待機**（Musubi が自動で RFC 3416 準拠の Response-PDU ACK を返信）
-- **Step 8**: ポート1のダウン確認 (Get 1回)
-- **Step 9**: ポート1の管理者復旧 (`action.snmp_set`, `ifAdminStatus.1 = 1`) (Set 1回)
-- **Step 10**: **エージェントからの SNMP Inform-Request（`ifOperStatus.1 == 1`）を待機**
-- **Step 11-12**: 復旧確認および全インターフェースの最終検証 (Get 1回, BulkGet 1回)
+#### Sample Scenario Walkthrough (`examples/scenarios/adhoc_8step_linkdown_recovery.yaml`)
+A realistic link-fault and recovery test sample containing **8+ requests (10 requests total)** including **SNMP Inform-Request waiting** is provided for this feature:
+- **Steps 1–3**: Fetch system info (`sysDescr`, `sysName`) and Port 1 initial status (`ifAdminStatus.1`, `ifOperStatus.1`) (3 Get requests)
+- **Steps 4–5**: Bulk-fetch all interface counters and Port 2 status (2 BulkGet requests)
+- **Step 6**: Inject forced link-down on Port 1 (`action.snmp_set`, `ifAdminStatus.1 = 2`) (1 Set request)
+- **Step 7**: **Wait for SNMP Inform-Request from the agent (`ifOperStatus.1 == 2`)** (Musubi automatically replies with an RFC 3416-compliant Response-PDU ACK)
+- **Step 8**: Confirm Port 1 is down (1 Get request)
+- **Step 9**: Administratively restore Port 1 (`action.snmp_set`, `ifAdminStatus.1 = 1`) (1 Set request)
+- **Step 10**: **Wait for SNMP Inform-Request from the agent (`ifOperStatus.1 == 1`)**
+- **Steps 11–12**: Confirm recovery and perform final verification of all interfaces (1 Get request, 1 BulkGet request)
 
 ---
 
-## 6. 監視ダッシュボード & 可視化 (Grafana & HTMX スタンドアロン Web UI)
+## 6. Monitoring Dashboard & Visualization (Grafana & Standalone HTMX Web UI)
 
-Musubi は VictoriaMetrics (TSDB) および PostgreSQL と連携した公式 Grafana ダッシュボード (`deploy/grafana/dashboards/musubi_overview.json`) を標準提供しています。
+Musubi ships with an official Grafana dashboard (`deploy/grafana/dashboards/musubi_overview.json`) integrated with VictoriaMetrics (TSDB) and PostgreSQL.
 
-* **アクセス URL**: `http://localhost:3000/d/musubi-overview`
-* **認証**: 認証なし (Anonymous 閲覧可能) または `admin / admin`
+* **Access URL**: `http://localhost:3000/d/musubi-overview`
+* **Authentication**: Anonymous viewing enabled, or `admin / admin`
 
 ![Musubi Grafana Dashboard](images/grafana_dashboard.png)
 
-### 6.1 ダッシュボード上部の対話型フィルター (ユーザー指定)
-Grafana ダッシュボード上部には、リアルタイムに対象ログを絞り込むための対話型コントロールが配置されています：
+### 6.1 Interactive Filters at the Top of the Dashboard (User-Specified)
+Interactive filter controls are placed at the top of the Grafana dashboard to narrow down logs in real time:
 
-| フィルター変数 | 種別 | 説明・使用例 |
+| Filter Variable | Type | Description & Usage |
 | :--- | :--- | :--- |
-| **`Target Device` (`$target`)** | ドロップダウン | `All` または登録済みターゲット名（`spine1`, `spine2` 等）を選択して対象機器を即座に絞り込み。 |
-| **`Trigger Source` (`$trigger`)** | ドロップダウン | データ取得元（`All`, `TRAP`, `INFORM`, `BULK_GET`, `POLLING`, `SET`, `API`）で絞り込み。 |
-| **`Job Status` (`$status`)** | ドロップダウン | ジョブ実行結果（`All`, `SUCCESS`, `FAILED`, `RUNNING`, `QUEUED`, `ABORTED`）でシナリオ履歴を抽出。 |
-| **`Search Filter` (`$search`)** | テキスト入力 | MIB名（例: `IF-MIB`）、OID（例: `ifOperStatus`）、シナリオ名、アクション名、ユーザー名を部分一致で検索。 |
-| **時間範囲セレクター (Timepicker)** | 標準UI | 右上の時間範囲（「直近15分」「直近1時間」「昨日」「日時指定」等）を変更すると、`$__timeFilter` により指定期間のログのみを高速抽出。 |
+| **`Target Device` (`$target`)** | Dropdown | Select `All` or a registered target name (`spine1`, `spine2`, etc.) to filter immediately by device. |
+| **`Trigger Source` (`$trigger`)** | Dropdown | Filter by data acquisition source (`All`, `TRAP`, `INFORM`, `BULK_GET`, `POLLING`, `SET`, `API`). |
+| **`Job Status` (`$status`)** | Dropdown | Filter scenario execution history by job outcome (`All`, `SUCCESS`, `FAILED`, `RUNNING`, `QUEUED`, `ABORTED`). |
+| **`Search Filter` (`$search`)** | Text input | Partial-match search across MIB names (e.g. `IF-MIB`), OIDs (e.g. `ifOperStatus`), scenario names, action names, and usernames. |
+| **Time Range Selector (Timepicker)** | Standard UI | Adjust the top-right time range ("Last 15 minutes", "Last 1 hour", "Yesterday", custom range, etc.) to rapidly query logs within the selected window via `$__timeFilter`. |
 
-### 6.2 大量レコード (2000+ 件) のスムーズな表示とページネーション
-* **高速ページネーション**: テーブルパネルには 1 ページあたり 25 件のページネーションが有効化されており、2000 レコード以上の大量データが蓄積されてもブラウザの描画負荷なく快適に閲覧可能です。
-* **テーブル内リアルタイム検索 & ソート**: テーブルヘッダーをクリックして任意の列で昇順/降順ソートが可能なほか、カラムごとの即時フィルタリングも利用できます。
+### 6.2 Smooth Display & Pagination for Large Record Sets (2000+ Records)
+* **Fast Pagination**: Table panels enable pagination at 25 rows per page, ensuring smooth browser rendering even when 2,000+ records accumulate.
+* **In-Table Real-Time Search & Sorting**: Click any table header to sort ascending/descending, and use per-column instant filtering.
 
-### 6.3 提供パネル一覧
-1. **リソース & 帯域監視**: CPU使用率、メモリ消費量、ネットワークスループット (Rx/Tx)。
-2. **SNMP テレメトリ**: 受信 Trap/Inform レート、SNMP Request 処理レート、P95 レイテンシ。
-3. **最新 MIB データキャッシュ (Panel 5)**: 時間範囲・機器・トリガー・フリーワードで絞り込み可能な MIB 遷移履歴。
-4. **ターゲット台帳 & ステータス (Panel 6)**: 機器ステータス、ポート、認証プロファイル、最終ハートビート。
-5. **シナリオ ジョブ実行履歴 (Panel 8)**: ジョブ成否、実行日時、トリガー元の推移。
-6. **管理 & API 監査ログ (Panel 9)**: ユーザー操作、クライアント IP、実行アクションの証跡。
+### 6.3 Available Panels
+1. **Resource & Bandwidth Monitoring**: CPU utilization, memory consumption, network throughput (Rx/Tx).
+2. **SNMP Telemetry**: Incoming Trap/Inform rate, SNMP Request processing rate, P95 latency.
+3. **Latest MIB Data Cache (Panel 5)**: MIB transition history filterable by time range, device, trigger, and free-text search.
+4. **Target Inventory & Status (Panel 6)**: Device status, port, credential profile, and last heartbeat.
+5. **Scenario Job Execution History (Panel 8)**: Job outcomes, execution timestamps, and trigger sources over time.
+6. **Admin & API Audit Logs (Panel 9)**: Audit trail of user actions, client IPs, and executed API operations.
 
-### 6.4 スタンドアロン HTMX Web フロントエンド (musubi-web)
+### 6.4 Standalone HTMX Web Frontend (musubi-web)
 
-Docker や Grafana、VictoriaMetrics を利用できない閉域網・オンプレミス環境や、開発者がローカルで軽量に検証したい場合に向けて、Musubi は Go 標準 HTTP サーバー (`embed.FS`) と HTMX を組み合わせたスタンドアロン Web フロントエンド (`cmd/musubi-web`) を標準装備しています。
+For air-gapped or on-premises environments without Docker, Grafana, or VictoriaMetrics—or for developers wanting lightweight local verification—Musubi includes a standalone Web frontend (`cmd/musubi-web`) built with Go's standard HTTP server (`embed.FS`) and HTMX.
 
-* **アクセス URL**: `http://localhost:3001` (デフォルト)
-* **設計仕様・意思決定**: [ADR-0003: Standalone HTMX Frontend Architecture](adr/0003-standalone-htmx-frontend-architecture.md)
+* **Access URL**: `http://localhost:3001` (default)
+* **Design Specification & Rationale**: [ADR-0003: Standalone HTMX Frontend Architecture](adr/0003-standalone-htmx-frontend-architecture.md)
 
-#### 1. 統合監視ダッシュボード (`/`)
-Grafana のダッシュボードで提供されている監視項目（CPU・メモリ・Goroutine・SNMPパケットレート・ターゲット機器一覧・MIBキャッシュ・シナリオジョブ実行履歴・監査ログ）を、HTML テンプレートと HTMX ポーリング（`hx-trigger="every 3s"`）により外部通信ゼロでリアルタイム表示します。
+#### 1. Unified Monitoring Dashboard (`/`)
+Displays the same core metrics provided in Grafana (CPU, memory, Goroutines, SNMP packet rates, target device inventory, MIB cache, scenario job history, and audit logs) in real time via HTML templates and HTMX polling (`hx-trigger="every 3s"`) with zero external network calls.
 
 ![Musubi Web Dashboard](images/frontend_dashboard.png)
 
-* **システムメトリクス**: `/metrics` (Prometheus エクスポーター) から取得したリアルタイム CPU・Go ランタイムメモリ（Heap/Sys）・Goroutine 数・SNMP リクエスト/Trap 処理レート。
-* **ターゲット機器一覧**: 現在登録されている機器のステータス、IP アドレス、ポート、認証プロファイル、最新ヘルスチェック状態。
-* **リアルタイム MIB キャッシュ**: 最新の IF-MIB / IP-MIB などの値と前回収集値、更新元（TRAP/INFORM/POLL）。
-* **ジョブ実行履歴 & 監査ログ**: 直近のシナリオ実行ステータス（SUCCESS / FAILED）と REST API 操作証跡。
+* **System Metrics**: Real-time CPU, Go runtime memory (Heap/Sys), Goroutine count, and SNMP Request/Trap processing rates scraped from `/metrics` (Prometheus exporter).
+* **Target Device Inventory**: Registered device status, IP address, port, credential profile, and latest health check state.
+* **Real-Time MIB Cache**: Latest IF-MIB / IP-MIB values alongside previous values and update sources (`TRAP` / `INFORM` / `POLL`).
+* **Job Execution History & Audit Logs**: Recent scenario execution statuses (`SUCCESS` / `FAILED`) and REST API operation audit trails.
 
-#### 2. シナリオ対話作成・即時実行スタジオ (`/scenarios`)
-YAML 構文の直接入力、プリセットテンプレート（リンク障害・復旧検証、バルク状態確認等）の読み込み、ワンクリック構文プリフライト検証、およびワンショット直接実行 (`POST /v1/scenarios/adhoc`) が行えます。
+#### 2. Interactive Scenario Studio & One-Shot Runner (`/scenarios`)
+Supports direct YAML authoring, loading preset templates (link-down/recovery verification, bulk state inspection, etc.), one-click pre-flight syntax validation, and instant one-shot execution (`POST /v1/scenarios/adhoc`).
 
 ![Musubi Scenario Studio](images/frontend_scenarios.png)
 
-* **対話型 YAML エディタ**: プリセットボタンをクリックするだけで実用的なシナリオ YAML が自動挿入されます。
-* **構文バリデーション**: 「Validate Syntax」ボタンで、サーバーへ送信する前に YAML 構文と必須フィールドを検証。
-* **即時ワンショット実行**: 「Run Ad-hoc Scenario」をクリックすると、`musubi-server` の `/v1/scenarios/adhoc` API を直接キックし、即座にターゲット機器の排他ロックを獲得して試験を開始します。
-* **HTMX リアルタイム進捗追尾**: 実行中のジョブ状態を 2 秒ごとに自動ポーリングし、ステップの進行状況と実行ログをブラウザ上にリアルタイム反映します。
+* **Interactive YAML Editor**: Click preset buttons to insert ready-to-use scenario YAML templates.
+* **Syntax Validation**: Click `"Validate Syntax"` to validate YAML syntax and required fields before submitting to the server.
+* **Instant One-Shot Execution**: Click `"Run Ad-hoc Scenario"` to invoke `musubi-server`'s `/v1/scenarios/adhoc` API directly, immediately acquiring target exclusive locks and starting the test.
+* **HTMX Real-Time Progress Tracking**: Automatically polls running job status every 2 seconds to reflect step progression and execution logs live in the browser.
 
-#### 3. 起動コマンド & 静的サイト生成 (SSG)
+#### 3. Launch Commands & Static Site Generation (SSG)
 
 ```bash
-# 1. ワンコマンドでスタック全体（Mock Agent + Core Server + Web UI）を一括起動
+# 1. Start the entire stack (Mock Agent + Core Server + Web UI) with one command
 make run
-# -> ブラウザで http://localhost:3001 を開く
+# -> Open http://localhost:3001 in your browser
 
-# 2. Web サーバー単体起動 (デフォルト: ポート 3001、APIエンドポイント http://localhost:8080)
+# 2. Run the Web server standalone (default: port 3001, API endpoint http://localhost:8080)
 ./bin/musubi-web --port 3001 --api-endpoint http://localhost:8080
 
-# 3. 静的サイト生成 (SSG) による完全オフライン HTML エクスポート
+# 3. Export a completely offline HTML bundle via Static Site Generation (SSG)
 ./bin/musubi-web --ssg-export ./dist
-# -> dist/index.html, dist/scenarios.html, dist/static/ が生成されます
+# -> Generates dist/index.html, dist/scenarios.html, dist/static/
 
-# 4. ヘッドレス Chrome による自動 E2E UI 検証 & スナップショット生成
+# 4. Automated E2E UI verification & snapshot generation via Headless Chrome
 make frontend-e2e
-# -> docs/images/frontend_dashboard.png, docs/images/frontend_scenarios.png, test_reports/frontend_e2e_report.html を出力
+# -> Outputs docs/images/frontend_dashboard.png, docs/images/frontend_scenarios.png, test_reports/frontend_e2e_report.html
 ```
 
 ---
 
-## 7. 運用・保守・ライフサイクル管理
+## 7. Operations, Maintenance & Lifecycle Management
 
-### 7.1 ログリテンション運用 (In-Process Cleaner Worker & パージ)
+### 7.1 Log Retention Operations (In-Process Cleaner Worker & Purging)
 
-Musubi は、OS 依存の Cron デーモン（crontab やタスクスケジューラ）を必要とせず、**サーバープロセス内蔵のクロスプラットフォーム Background Cleaner Worker** によってログのローテーション・パージを自律実行します。
+Musubi requires no OS-dependent cron daemon (`crontab` or Task Scheduler). Instead, an **in-process, cross-platform Background Cleaner Worker** autonomously rotates and purges historical logs.
 
-#### 1. 環境変数による自動パージ設定
-サーバー起動時（または `docker-compose.yml`）に以下の環境変数を設定するだけで、バックグラウンドワーカーが定期的に古い `state_transition_logs`、`jobs`、`audit_logs` を自動削除します：
+#### 1. Automatic Purge Configuration via Environment Variables
+Simply set the following environment variables at server startup (or in `docker-compose.yml`), and the background worker will periodically delete expired `state_transition_logs`, `jobs`, and `audit_logs`:
 
 ```yaml
 environment:
-  - RETENTION_INTERVAL_HOURS=24   # パージ実行間隔 (デフォルト: 24時間毎)
-  - RETENTION_DAYS=30             # ログ保存期間 (デフォルト: 30日、30日超過分をパージ)
+  - RETENTION_INTERVAL_HOURS=24   # Purge interval (default: every 24 hours)
+  - RETENTION_DAYS=30             # Log retention period (default: 30 days; older records are purged)
 ```
 
-#### 2. CLI によるオンデマンド手動パージ
-メンテナンス時や容量逼迫時に、指定日数を超過したログを即座に削除できます：
+#### 2. On-Demand Manual Purge via CLI
+During maintenance or when disk space is tight, immediately purge logs older than a specified number of days:
 
 ```bash
-# 30日以前のログを一括パージ
+# Purge all logs older than 30 days
 ./bin/musubi-cli maintenance purge --days 30
 
-# 7日以前のログをパージ
+# Purge all logs older than 7 days
 ./bin/musubi-cli maintenance purge --days 7
 ```
 
-#### 3. REST API によるパージ
-外部の運用監視ツールや CI/CD から HTTP リクエストで実行可能です：
+#### 3. Purge via REST API
+Trigger log purging over HTTP from external monitoring tools or CI/CD pipelines:
 
 ```bash
 curl -X POST http://localhost:8080/v1/system/purge \
@@ -753,77 +755,77 @@ curl -X POST http://localhost:8080/v1/system/purge \
   -d '{"days": 30}'
 ```
 
-#### 4. TSDB (VictoriaMetrics) および Docker ログのローテーション
-* **VictoriaMetrics**: `docker-compose.yml` 内の起動コマンドに `-retentionPeriod=1` (1ヶ月) が設定されており、TSDB メトリクスも自動破棄されます。
-* **Docker ログ**: `json-file` ドライバに `max-size: "10m"`, `max-file: "3"` が構成されており、コンテナ標準出力ログが無限に肥大化することはありません。
+#### 4. TSDB (VictoriaMetrics) & Docker Log Rotation
+* **VictoriaMetrics**: Configured with `-retentionPeriod=1` (1 month) in `docker-compose.yml`, automatically expiring old TSDB metrics.
+* **Docker Logs**: Configured with the `json-file` driver using `max-size: "10m"` and `max-file: "3"`, preventing unbounded container stdout log growth.
 
 ---
 
-### 7.2 孤立シナリオ (Orphan Scenario) の検知と自動クリーンアップ
+### 7.2 Orphan Scenario Detection & Automatic Cleanup
 
-ターゲット機器を削除・退役させた際、削除されたターゲットを参照しているシナリオ（孤立シナリオ）を自動検知して安全に解消できます。
+When target devices are deleted or decommissioned, Musubi can automatically detect and safely resolve scenarios that still reference those removed targets (orphan scenarios).
 
 ```bash
-# 1. 孤立シナリオの一覧確認
+# 1. List orphan scenarios
 curl -s http://localhost:8080/v1/scenarios/orphans | jq .
 
-# 2. 孤立シナリオの一括クリーンアップ
+# 2. Bulk-cleanup orphan scenarios
 curl -s -X POST http://localhost:8080/v1/scenarios/cleanups | jq .
 ```
 
 ---
 
-### 7.3 ターゲット機器の安全な削除フロー
+### 7.3 Safe Target Device Deletion Workflow
 
 ```bash
-# ステップ 1: ドレインを開始し、新規ジョブの割り当てを停止
+# Step 1: Drain the target to stop assigning new jobs
 ./bin/musubi-cli targets drain --name "spine1"
 
-# ステップ 2: 稼働中ジョブの完了を確認後、ターゲットを削除
+# Step 2: Confirm active jobs have completed, then delete the target
 ./bin/musubi-cli targets delete --name "spine1"
 
-# ※ 強制削除する場合 (実行中ジョブを強制アボート + 参照シナリオも自動クリーンアップ)
+# Note: For forced deletion (force-aborts running jobs and auto-cleans referencing scenarios)
 curl -X DELETE "http://localhost:8080/v1/targets/spine1?force=true&force_abort=true&cleanup_scenarios=true"
 ```
 
 ---
 
-### 7.4 システムバックアップ & リストア (System Backup & Restore)
+### 7.4 System Backup & Restore
 
-Musubi は、エアギャップ環境やミッションクリティカルな検証ラボでの確実な障害復旧（DR）と環境複製のため、**SHA-256 チェックサム付き `.tar.gz` アーカイブによる全エンティティの一括バックアップとトランザクション復元** を提供しています。
+For reliable disaster recovery (DR) and environment cloning in air-gapped or mission-critical test labs, Musubi provides **full-entity backup and transactional restore using SHA-256 checksummed `.tar.gz` archives**.
 
-#### 1. バックアップアーカイブの仕様と構成
-バックアップアーカイブ（`.tar.gz`）は、以下の 3 ファイルで構成されます：
-* `manifest.json`: バックアップメタデータ（作成日時、スキーマバージョン、各エンティティのレコード件数）。
-* `data.json`: 全 9 テーブル（Users, CredentialProfiles, Targets, Scenarios, ScenarioVersions, Jobs, JobSteps, StateTransitionLogs, AuditLogs）の完全な JSON シリアライズデータ（機密 SNMP パスフレーズを含む）。
-* `checksum.sha256`: `data.json` の SHA-256 ハッシュ値。リストア時に改ざんや破損がないか事前検証されます。
+#### 1. Backup Archive Specification & Contents
+Each backup archive (`.tar.gz`) contains three files:
+* `manifest.json`: Backup metadata (creation timestamp, schema version, record count per entity).
+* `data.json`: Complete JSON-serialized dump of all 9 tables (`Users`, `CredentialProfiles`, `Targets`, `Scenarios`, `ScenarioVersions`, `Jobs`, `JobSteps`, `StateTransitionLogs`, `AuditLogs`), including sensitive SNMP passphrases.
+* `checksum.sha256`: SHA-256 hash of `data.json`, verified before restore to detect tampering or corruption.
 
-#### 2. CLI によるバックアップとリストア
+#### 2. Backup & Restore via CLI
 
-##### バックアップの作成
+##### Creating a Backup
 ```bash
-# デフォルト名（musubi-backup-<TIMESTAMP>.tar.gz）で出力
+# Create with default filename (musubi-backup-<TIMESTAMP>.tar.gz)
 ./bin/musubi-cli backup create
 
-# 出力先パスを指定して作成
+# Create at a specific output path
 ./bin/musubi-cli backup create --output /var/backups/musubi-full-20260914.tar.gz
 ```
 
-##### バックアップからのリストア
+##### Restoring from a Backup
 ```bash
-# 指定アーカイブから安全に復元
+# Safely restore from the specified archive
 ./bin/musubi-cli backup restore --archive /var/backups/musubi-full-20260914.tar.gz
 ```
 > [!IMPORTANT]
-> リストア処理は **単一のデータベーストランザクション内** で実行されます。アーカイブの SHA-256 検証が成功した後に既存データをクリーンアップして復元するため、途中でエラーが発生した場合は自動的にロールバックされ、データ破壊が防止されます。
+> Restore runs inside a **single database transaction**. Existing data is cleared and restored only after SHA-256 verification succeeds; if any error occurs mid-restore, the transaction automatically rolls back to prevent data corruption.
 
-#### 3. REST API によるバックアップとダウンロード
+#### 3. Backup & Download via REST API
 
-##### バックアップの作成 (`POST /v1/system/backups`)
+##### Creating a Backup (`POST /v1/system/backups`)
 ```bash
 curl -s -X POST http://localhost:8080/v1/system/backups | jq .
 ```
-**レスポンス例 (`200 OK`):**
+**Example Response (`200 OK`):**
 ```json
 {
   "filename": "musubi-backup-20260914-120000.tar.gz",
@@ -834,13 +836,13 @@ curl -s -X POST http://localhost:8080/v1/system/backups | jq .
 }
 ```
 
-##### バックアップのダウンロード (`GET /v1/system/downloads/:filename`)
+##### Downloading a Backup (`GET /v1/system/downloads/:filename`)
 ```bash
-# パストラバーサル防止セキュリティ機能付きの安全なダウンロード
+# Secure download with built-in path-traversal protection
 curl -O http://localhost:8080/v1/system/downloads/musubi-backup-20260914-120000.tar.gz
 ```
 
-##### バックアップからのリストア (`POST /v1/system/restores`)
+##### Restoring from a Backup (`POST /v1/system/restores`)
 ```bash
 curl -s -X POST http://localhost:8080/v1/system/restores \
   -H "Content-Type: application/json" \
@@ -849,87 +851,86 @@ curl -s -X POST http://localhost:8080/v1/system/restores \
   }' | jq .
 ```
 
-#### 4. インプロセス定期自動バックアップ & 世代数ローテーション
-`config.yaml` で定期バックアップを有効化すると、OS の cron 等に依存せず Musubi プロセス内部の自律ワーカーが定期的にアーカイブを生成し、古い世代を自動クリーンアップします。
+#### 4. In-Process Scheduled Automatic Backup & Generation Rotation
+Enabling scheduled backups in `config.yaml` activates an autonomous worker inside the Musubi process—without requiring OS cron—to periodically create archives and prune older generations.
 
 ```yaml
 backup:
-  enabled: true          # 定期バックアップの有効化
-  interval: "1h"         # バックアップ実行間隔 (例: 1h, 12h, 24h)
-  dir: "./backups"       # アーカイブ保存先ディレクトリ
-  max_keep: 7            # 保持する最大世代数 (超過分は古い順に自動削除)
+  enabled: true          # Enable scheduled backups
+  interval: "1h"         # Backup execution interval (e.g. 1h, 12h, 24h)
+  dir: "./backups"       # Directory for storing archives
+  max_keep: 7            # Maximum retained generations (oldest archives removed automatically)
 ```
 
 ---
 
-## 8. トラブルシューティング & FAQ
+## 8. Troubleshooting & FAQ
 
-### 8.1 一般的なエラーコードと解決策
+### 8.1 Common Error Codes & Resolutions
 
-| HTTP ステータス | エラーコード (`Code`) | 主な原因 | 解決策 |
+| HTTP Status | Error Code (`Code`) | Primary Cause | Resolution |
 | :--- | :--- | :--- | :--- |
-| `404 Not Found` | `TARGET_NOT_FOUND` | シナリオで指定されたターゲットが未登録 | ターゲットを先に作成するか、シナリオの `target_locks` の名前を確認してください。 |
-| `409 Conflict` | `TARGET_IN_USE` | 対象機器が別ジョブによりロック中 | 先行ジョブの完了を待つか、不要な場合は `musubi-cli jobs cancel` でキャンセルしてください。 |
-| `409 Conflict` | `SCENARIO_IN_USE` | 実行中ジョブがあるシナリオを削除しようとした | ジョブ完了を待つか、`?force_abort=true` を指定して削除してください。 |
-| `422 Unprocessable`| `TARGET_DRAINING` | ターゲットがドレイン状態 | メンテナンス完了後にターゲットのステータスを `ONLINE` に戻してください。 |
-| `422 Unprocessable`| `TARGET_MAINTENANCE`| ターゲットがメンテナンスモード | メンテナンス完了後にステータスを更新してください。 |
-| `400 Bad Request` | `INVALID_YAML` | シナリオ YAML の構文エラー | インデントや必須フィールド（`name`, `steps`）を確認してください。 |
-| `400 Bad Request` | `INVALID_CEL` | `wait.until` CEL 式の文法不正 | 括弧の対応や OID 文字列のクォート表記を確認してください。 |
+| `404 Not Found` | `TARGET_NOT_FOUND` | A target referenced by the scenario is not registered | Create the target first or verify the target names in `target_locks`. |
+| `409 Conflict` | `TARGET_IN_USE` | Target device is currently locked by another job | Wait for the active job to finish, or cancel it with `musubi-cli jobs cancel` if no longer needed. |
+| `409 Conflict` | `SCENARIO_IN_USE` | Attempted to delete a scenario that has active jobs | Wait for running jobs to complete, or pass `?force_abort=true` when deleting. |
+| `422 Unprocessable`| `TARGET_DRAINING` | Target is in draining state | Return the target status to `ONLINE` after maintenance completes. |
+| `422 Unprocessable`| `TARGET_MAINTENANCE`| Target is in maintenance mode | Update the target status once maintenance is finished. |
+| `400 Bad Request` | `INVALID_YAML` | Scenario YAML syntax error | Check indentation and required fields (`name`, `steps`). |
+| `400 Bad Request` | `INVALID_CEL` | Invalid syntax in a `wait.until` CEL expression | Check matching parentheses and quotes around OID strings. |
 
 ---
 
-### 8.2 よくある質問 (FAQ)
+### 8.2 Frequently Asked Questions (FAQ)
 
-**Q. SNMP v1 や v2c の機器でも動作しますか？**  
-A. はい。CredentialProfile で `version: "v1"` または `version: "v2c"` を指定し、Community 名を設定するだけで利用可能です。
+**Q. Does Musubi work with SNMP v1 and v2c devices?**  
+A. Yes. Simply specify `version: "v1"` or `version: "v2c"` in your `CredentialProfile` and set the Community string.
 
-**Q. ターゲット機器が 100 台以上ある環境でもスケールしますか？**  
-A. はい。Musubi は Non-blocking 内部 Batcher と効率的な UDP Trap リスナーを備えており、128 台以上のターゲットセットや数万 Trap/秒の環境でも安定して稼働する設計になっています。
+**Q. Does Musubi scale to environments with 100+ target devices?**  
+A. Yes. Musubi is engineered with a non-blocking internal Batcher and an efficient UDP Trap listener, designed to run stably with 128+ targets and tens of thousands of Traps per second.
 
-**Q. シナリオの途中でエラーが発生した場合、設定変更は元に戻りますか？**  
-A. はい。シナリオに `teardown` ブロックを記述しておくことで、途中のステップが失敗またはタイムアウトした場合でも必ずロールバック処理が実行されます。
+**Q. If an error occurs midway through a scenario, are configuration changes rolled back?**  
+A. Yes. By defining a `teardown` block in your scenario, rollback steps are guaranteed to execute even if an earlier step fails or times out.
 
-**Q. Docker や Grafana が使えない閉域環境でもブラウザで監視やシナリオ実行ができますか？**  
-A. はい。純 Go 製の `musubi-web` が同梱されており、`make run` または `./bin/musubi-web` を実行するだけで、コンテナ不要・外部 CDN 通信ゼロでリアルタイム監視ダッシュボードとシナリオ作成・実行スタジオ（`http://localhost:3001`）を利用できます。
+**Q. Can I monitor devices and run scenarios in a browser in an air-gapped environment without Docker or Grafana?**  
+A. Yes. The bundled pure-Go `musubi-web` binary lets you run the real-time monitoring dashboard and scenario authoring/execution studio (`http://localhost:3001`) via `make run` or `./bin/musubi-web` with no containers and zero external CDN requests.
 
-**Q. ポート 8080 が別のコンテナやプロセスで使用中の場合はどうなりますか？**  
-A. `make run`（`scripts/run_local.sh`）はポート競合の自動回避機能を備えており、8080 が既に使用されている場合は自動でポート 18080 へ切り替えて `musubi-server` を起動し、`musubi-web` も追従して 18080 へ接続します。
+**Q. What happens if port 8080 is already in use by another container or process?**  
+A. `make run` (`scripts/run_local.sh`) includes automatic port-conflict avoidance: if port `8080` is occupied, it automatically switches `musubi-server` to port `18080` and configures `musubi-web` to connect to `18080` as well.
 
-**Q. macOS や Windows でも musubi-web や make run は動作しますか？**  
-A. はい。Go のクロスコンパイル機能と標準ライブラリ（`embed.FS`）により、macOS（Darwin arm64/amd64）および Windows（amd64）のどちらでも単一バイナリとして完全ネイティブ動作します。Windows 環境では `go build -o bin/musubi-web.exe ./cmd/musubi-web` により `.exe` として実行可能です。
+**Q. Do `musubi-web` and `make run` work on macOS and Windows?**  
+A. Yes. Thanks to Go cross-compilation and the standard library (`embed.FS`), `musubi-web` runs natively as a single binary on both macOS (Darwin `arm64`/`amd64`) and Windows (`amd64`). On Windows, you can build an executable via `go build -o bin/musubi-web.exe ./cmd/musubi-web`.
 
 ---
 
-## 9. ユーザー体験 (UX/DX) 向上のためのベストプラクティス
+## 9. Best Practices for User Experience (UX/DX)
 
-### 9.1 GitOps 連携による自動試験パイプライン
-シナリオ YAML を Git リポジトリ（例: `network-scenarios/`）で管理し、GitHub Actions や GitLab CI から `musubi-cli` を呼び出すことで、ネットワーク変更時の自動リグレッションテストが実現できます。
+### 9.1 Automated Testing Pipelines with GitOps
+Manage scenario YAML files in a Git repository (e.g. `network-scenarios/`) and invoke `musubi-cli` from GitHub Actions or GitLab CI to run automated regression tests on every network change.
 
 ```yaml
-# GitHub Actions のワークフロージョブ例
+# Example GitHub Actions workflow step
 - name: Run Musubi Scenario Test
   run: |
     ./bin/musubi-cli scenarios import --file ./scenarios/bgp_check.yaml
     ./bin/musubi-cli scenarios run --name "bgp-neighbor-established-check"
 ```
 
-### 9.2 Mock Agent を活用したローカルシミュレーション
-実機が手元にない場合でも、同梱の `./bin/mock-snmp-agent` を起動しておくことで、開発マシン上で即座に Trap 発行や SNMP GET/SET/BulkGet の結合テストを実施できます。
+### 9.2 Local Simulation with Mock Agent
+Even without physical hardware on hand, running the bundled `./bin/mock-snmp-agent` lets you immediately run Trap emission and SNMP GET/SET/BulkGet integration tests on your local development machine.
 
-### 9.3 一連の SNMP パケットキャプチャ (PCAP) 検証
-シナリオ投入から Bulk-Get、SET、Inform-Request 受信・ACK 返信までの一連のネットワークトラフィックを標準 `.pcap` 形式でキャプチャし、Wireshark や tcpdump でパケットレベルの検証が可能です。
+### 9.3 End-to-End SNMP Packet Capture (PCAP) Verification
+Capture the entire network traffic flow—from scenario submission through Bulk-Get, SET, Inform-Request receipt, and ACK response—in standard `.pcap` format for packet-level inspection in Wireshark or `tcpdump`.
 
 ```bash
-# E2E パケットキャプチャの実行とパケット解析
+# Run E2E packet capture and packet analysis
 make pcap-verify
-# または
+# or
 python3 scripts/verify_snmp_pcap_flow.py
 
-# 生成された pcap ファイルの確認
+# Inspect the generated pcap file
 tcpdump -r test_reports/snmp_scenario_flow.pcap -nn -v
 ```
 
 ---
 
-*さらなる詳細な内部構造や拡張設計については [docs/architecture.md](architecture.md) および [docs/maintenance_guide.md](maintenance_guide.md) をご参照ください。*
-
+*For more detailed internal architecture and extensibility design, see [docs/architecture.md](architecture.md) and [docs/maintenance_guide.md](maintenance_guide.md).*
