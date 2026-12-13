@@ -3,6 +3,8 @@
 # Licensed under the Apache License, Version 2.0 (the "License");
 
 set -euo pipefail
+export NO_PROXY="127.0.0.1,localhost"
+export no_proxy="127.0.0.1,localhost"
 
 CYAN='\033[0;36m'
 GREEN='\033[0;32m'

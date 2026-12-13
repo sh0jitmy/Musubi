@@ -1,6 +1,6 @@
 # Makefile for Go Development & Custom Skills Management
 
-.PHONY: help check install self-eval generate test fmt lint tidy vulncheck build release-check release-snapshot license-check license-add migration-diff clean openapi-lint publish-pr ai-pr demo docker-e2e sqlite-e2e grafana-e2e frontend-e2e ssg-build run
+.PHONY: help check install install-agents install-all self-eval generate test fmt lint tidy vulncheck build release-check release-snapshot license-check license-add migration-diff clean openapi-lint publish-pr ai-pr demo docker-e2e sqlite-e2e grafana-e2e frontend-e2e e2e-report workflow-check ssg-build run
 
 help:
 	@echo "Available commands:"
@@ -17,6 +17,8 @@ help:
 	@echo "    docker-e2e       Run end-to-end test suite against Docker Compose stack"
 	@echo "    sqlite-e2e       Run Standalone SQLite (No-Docker) end-to-end test suite"
 	@echo "    frontend-e2e     Run Standalone Frontend HTMX UI E2E test & snapshot generation"
+	@echo "    e2e-report       Run Go unit & E2E tests and generate HTML report for GitHub Pages"
+	@echo "    workflow-check   Validate GitHub Actions workflow YAML syntax"
 	@echo "    ssg-build        Export pre-rendered static site HTML & assets (SSG mode)"
 	@echo "    grafana-e2e      Run Grafana UI test, value assertions & HTML report generation"
 	@echo "    pcap-verify      Run SNMP Bulk-Get, SET & Inform flow with PCAP capture"
@@ -32,6 +34,8 @@ help:
 	@echo "  Custom Skills Management:"
 	@echo "    check            Validate custom skill frontmatter and syntax"
 	@echo "    install          Install custom skills globally to ~/.claude/skills/"
+	@echo "    install-agents   Install/Sync custom skills to ~/.agents/skills/ (Antigravity)"
+	@echo "    install-all      Install custom skills to both Claude and Antigravity"
 	@echo "    self-eval        Run requirements self-evaluation and update checklist"
 	@echo "  General:"
 	@echo "    clean            Clean up build artifacts and temporary files"
@@ -90,6 +94,22 @@ sqlite-e2e:
 frontend-e2e:
 	@echo "==> Running Standalone Frontend HTMX UI E2E test & snapshot generation..."
 	@bash scripts/frontend_e2e.sh
+
+e2e-report:
+	@echo "==> Running E2E tests and generating HTML report for GitHub Pages..."
+	@bash scripts/e2e_report.sh
+
+workflow-check:
+	@echo "==> Validating GitHub Actions workflow YAML syntax..."
+	@if python3 -c "import yaml" >/dev/null 2>&1; then \
+		python3 -c 'import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob(".github/workflows/*.yml")]'; \
+	elif command -v ruby >/dev/null 2>&1; then \
+		ruby -ryaml -e 'Dir.glob(".github/workflows/*.yml").each { |f| YAML.load_file(f) }'; \
+	else \
+		echo "Neither PyYAML nor ruby is available to validate YAML."; \
+		exit 1; \
+	fi
+	@echo "All workflow files are valid YAML!"
 
 ssg-build:
 	@echo "==> Exporting pre-rendered static site (SSG)..."
@@ -167,6 +187,14 @@ install:
 	@mkdir -p ~/.claude/skills/
 	@cp -R .claude/skills/* ~/.claude/skills/
 	@echo "Skills successfully installed!"
+
+install-agents:
+	@echo "==> Syncing custom skills to ~/.agents/skills/ (Antigravity)..."
+	@mkdir -p ~/.agents/skills/
+	@cp -R .claude/skills/* ~/.agents/skills/
+	@echo "Skills successfully synced to ~/.agents/skills/!"
+
+install-all: install install-agents
 
 self-eval:
 	@echo "==> Running self-evaluation..."

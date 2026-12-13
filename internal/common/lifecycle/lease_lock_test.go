@@ -110,8 +110,8 @@ func TestLifecycleManager_WaitForDrain(t *testing.T) {
 	}()
 
 	select {
-	case <-doneCh:
-		t.Fatal("WaitForDrain should block while lock is held")
+	case drainErr := <-doneCh:
+		t.Fatalf("WaitForDrain should block while lock is held (returned: %v)", drainErr)
 	case <-time.After(50 * time.Millisecond):
 	}
 

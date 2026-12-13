@@ -20,6 +20,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,4 +246,51 @@ func TestRestore_CorruptedChecksum(t *testing.T) {
 	// Restore must fail
 	_, err = RestoreBackupArchive(context.Background(), client, res.FilePath)
 	assert.Error(t, err)
+}
+
+func TestValidateBackupFilename(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filename string
+		wantErr  bool
+	}{
+		{name: "valid backup filename", filename: "musubi-backup-20261214-000000.tar.gz", wantErr: false},
+		{name: "empty filename", filename: "", wantErr: true},
+		{name: "path traversal", filename: "../../etc/passwd.tar.gz", wantErr: true},
+		{name: "forward slash", filename: "sub/backup.tar.gz", wantErr: true},
+		{name: "backslash", filename: `sub\backup.tar.gz`, wantErr: true},
+		{name: "null byte", filename: "backup\x00.tar.gz", wantErr: true},
+		{name: "wrong extension", filename: "backup.zip", wantErr: true},
+		{name: "dot", filename: ".", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateBackupFilename(tt.filename)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func FuzzValidateBackupFilename(f *testing.F) {
+	f.Add("musubi-backup-20261214-000000.tar.gz")
+	f.Add("../../etc/passwd")
+	f.Add("backup\x00.tar.gz")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, filename string) {
+		err := ValidateBackupFilename(filename)
+		if err == nil {
+			if strings.Contains(filename, "..") || strings.ContainsAny(filename, `/\`) || strings.ContainsRune(filename, '\x00') {
+				t.Fatalf("unsafe filename accepted: %q", filename)
+			}
+		}
+	})
 }

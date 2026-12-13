@@ -461,11 +461,17 @@ make benchmark
 | `make benchmark` | 大規模 MIB 反映 (2048 OID) & 12 Agent 並列負荷ベンチマーク実行とレポート生成 |
 | `make build` | `bin/` 配下への全実行可能バイナリ (`musubi-server`, `musubi-cli`, `mock-snmp-agent`, `musubi-web`) コンパイル |
 | `make frontend-e2e`| ヘッドレス Chrome による HTMX フロントエンド E2E 自動検証 & スナップショット生成 |
+| `make e2e-report` | Go 単体・E2E テスト実行と GitHub Pages 向けサニタイズ済み HTML レポート (`test_reports/index.html`) 生成 |
+| `make workflow-check` | GitHub Actions ワークフロー YAML の構文検証 |
 | `make ssg-build` | オフライン閲覧・監査証跡用 HTML 静的サイト生成 (SSG) |
-| `make docker-test` | Docker Compose 環境での E2E 自動検証スクリプト実行 |
+| `make docker-e2e` | Docker Compose 環境での E2E 自動検証スクリプト実行 |
 | `make sqlite-e2e` | 純 Go スタック（SQLite + Mock Agent）によるスタンドアロン E2E 自動検証スクリプト実行 |
 | `make openapi-lint` | Spectral による OpenAPI 3.1 スキーマ文法検証 |
+| `make check` | `.claude/skills/` カスタムスキルのフロントマター・構文検証 |
+| `make install-all` | カスタムスキルを Claude / Antigravity 環境へ一括同期 |
 | `make clean` | 一時ファイル、バイナリ成果物、テストキャッシュの削除 |
+
+> 📊 **E2E テストダッシュボード (GitHub Pages)**: `main` ブランチへのプッシュ時、CI パイプライン（`.github/workflows/ci.yml`）が `make e2e-report` を実行し、機密マスキング済み HTML レポートと実行履歴を GitHub Pages（`https://sh0jitmy.github.io/Musubi/`）へ自動公開します。
 
 ---
 

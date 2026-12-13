@@ -7,6 +7,7 @@ run:
 linters:
   default: none
   enable:
+    - depguard
     - errcheck
     - govet
     - ineffassign
@@ -18,6 +19,97 @@ linters:
     - paralleltest
     - tparallel
   settings:
+    depguard:
+      rules:
+        global:
+          files:
+            - "$all"
+            - "!**/ent/**"
+            - "!**/ogen/**"
+          deny:
+            - pkg: "io/ioutil"
+              desc: "Use os or io package instead (deprecated since Go 1.16)"
+            - pkg: "github.com/pkg/errors"
+              desc: "Use standard errors package and fmt.Errorf with %w"
+            - pkg: "math/rand$"
+              desc: "Use math/rand/v2 or crypto/rand instead"
+        database-layer:
+          files:
+            - "**/internal/database/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "Database layer must not depend on HTTP framework (gin)"
+            - pkg: "net/http"
+              desc: "Database layer must not depend on net/http transport"
+            - pkg: "github.com/sh0jitmy/musubi/internal/web"
+              desc: "Database layer must not depend on web layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/gateway"
+              desc: "Database layer must not depend on gateway layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/orchestrator"
+              desc: "Database layer must not depend on orchestrator layer"
+        orchestrator-layer:
+          files:
+            - "**/internal/orchestrator/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "Orchestrator layer must not depend on HTTP framework (gin)"
+            - pkg: "net/http"
+              desc: "Orchestrator layer must not depend on net/http transport"
+            - pkg: "github.com/sh0jitmy/musubi/internal/web"
+              desc: "Orchestrator layer must not depend on web layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/gateway"
+              desc: "Orchestrator layer must not depend on gateway layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/database"
+              desc: "Orchestrator layer must not depend on database setup package"
+        collector-layer:
+          files:
+            - "**/internal/collector/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "Collector layer must not depend on HTTP framework (gin)"
+            - pkg: "net/http"
+              desc: "Collector layer must not depend on net/http transport"
+            - pkg: "github.com/sh0jitmy/musubi/internal/web"
+              desc: "Collector layer must not depend on web layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/gateway"
+              desc: "Collector layer must not depend on gateway layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/database"
+              desc: "Collector layer must not depend on database layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/orchestrator"
+              desc: "Collector layer must not depend on orchestrator layer"
+        state-layer:
+          files:
+            - "**/internal/state/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "State layer must stay framework-agnostic"
+            - pkg: "net/http"
+              desc: "State layer must stay transport-agnostic"
+            - pkg: "entgo.io/ent"
+              desc: "State layer must not depend on ent ORM"
+            - pkg: "database/sql"
+              desc: "State layer must not depend on database/sql"
+            - pkg: "github.com/sh0jitmy/musubi/internal/gateway"
+              desc: "State layer must not depend on gateway layer"
+            - pkg: "github.com/sh0jitmy/musubi/internal/web"
+              desc: "State layer must not depend on web layer"
+        common-types:
+          files:
+            - "**/internal/common/types/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "Domain types must stay framework-agnostic"
+            - pkg: "net/http"
+              desc: "Domain types must stay transport-agnostic"
+            - pkg: "entgo.io/ent"
+              desc: "Domain types must not depend on ent ORM"
+            - pkg: "database/sql"
+              desc: "Domain types must not depend on database/sql"
     govet:
       enable-all: true
       disable:

@@ -18,10 +18,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -79,10 +82,21 @@ func main() {
 
 	hub := notification.NewHub(1000)
 
+	// Bounded concurrency for async state transition persistence (golang-concurrency-patterns)
+	const maxStateWriters = 16
+	stateWriterSem := make(chan struct{}, maxStateWriters)
+	var stateWriterWG sync.WaitGroup
+
 	// State repository with transition handler for DB recording and SSE publish
 	stateRepo := state.NewRepository(func(t types.StateTransition) {
 		hub.Publish("state.transition", t)
-		go func() {
+		stateWriterWG.Go(func() {
+			select {
+			case stateWriterSem <- struct{}{}:
+				defer func() { <-stateWriterSem }()
+			case <-ctx.Done():
+				return
+			}
 			dbCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _ = client.StateTransitionLog.Create().
@@ -93,7 +107,7 @@ func main() {
 				SetNewValue(t.NewValue).
 				SetTrigger(t.Trigger).
 				Save(dbCtx)
-		}()
+		})
 	})
 
 	// Start SNMP Trap / Inform listener
@@ -114,11 +128,12 @@ func main() {
 		stateRepo.SetRaw(targetName, oid, val, trigger)
 	})
 
+	trapStarted := false
 	if lErr := trapListener.Start(); lErr != nil {
 		slog.Warn("Could not start SNMP Trap listener on port, proceeding...", "port", trapPort, "error", lErr)
 	} else {
 		slog.Info("Started SNMP Trap / Inform listener", "port", trapPort)
-		defer trapListener.Stop()
+		trapStarted = true
 	}
 
 	server, err := gateway.NewServer(client, hub, stateRepo)
@@ -133,14 +148,36 @@ func main() {
 		port = p
 	}
 
+	httpServer := &http.Server{
+		Addr:              fmt.Sprintf(":%s", port),
+		Handler:           server.Engine,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
 	slog.Info("Starting Musubi server", "port", port, "backup_dir", cfg.Backup.Directory)
 	go func() {
-		if err := server.Engine.Run(fmt.Sprintf(":%s", port)); err != nil {
-			slog.Error("Server error", "error", err)
+		if srvErr := httpServer.ListenAndServe(); srvErr != nil && !errors.Is(srvErr, http.ErrServerClosed) {
+			slog.Error("Server error", "error", srvErr)
 		}
 	}()
 
 	<-ctx.Done()
 	slog.Info("Shutting down Musubi server...")
-	time.Sleep(500 * time.Millisecond)
+
+	// Graceful shutdown in reverse dependency order:
+	// 1. HTTP Drain -> 2. Trap Listener -> 3. Background State Writers -> 4. DB Close (defer)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer shutdownCancel()
+
+	if srvErr := httpServer.Shutdown(shutdownCtx); srvErr != nil {
+		slog.Error("HTTP server forced to shutdown", "error", srvErr)
+	}
+	if trapStarted {
+		trapListener.Stop()
+	}
+	stateWriterWG.Wait()
+	slog.Info("Musubi server stopped cleanly")
 }

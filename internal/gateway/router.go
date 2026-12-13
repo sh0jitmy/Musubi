@@ -1105,11 +1105,11 @@ func (s *Server) handleCreateBackup(c *gin.Context) {
 
 func (s *Server) handleDownloadBackup(c *gin.Context) {
 	filename := c.Param("filename")
-	base := filepath.Base(filename)
-	if base == "." || base == "/" || base == "" || strings.Contains(filename, "..") {
+	if err := database.ValidateBackupFilename(filename); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid filename"})
 		return
 	}
+	base := filepath.Base(filename)
 	backupDir := s.BackupDir
 	if backupDir == "" {
 		backupDir = "./data/backups"
