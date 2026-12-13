@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.0.8](https://github.com/sh0jitmy/Musubi/compare/v0.0.7...v0.0.8) - 2026-12-13
+
+- feat: import go_template skills, refactor architecture, and add E2E GitHub Pages report by @sh0jitmy in https://github.com/sh0jitmy/Musubi/pull/54
+- docs: add English documentation pairs following bilingual-docs standard by @sh0jitmy in https://github.com/sh0jitmy/Musubi/pull/56
+
 ## [v0.0.7](https://github.com/sh0jitmy/Musubi/compare/v0.0.6...v0.0.7) - 2026-09-18
 
 - chore(deps): bump github.com/jackc/pgx/v5 from 5.10.0 to 5.11.0 by @dependabot[bot] in https://github.com/sh0jitmy/Musubi/pull/32
