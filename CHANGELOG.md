@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.0.9](https://github.com/sh0jitmy/Musubi/compare/v0.0.8...v0.0.9) - 2026-12-19
+
+- chore(deps): update Go modules and GitHub Actions workflows by @sh0jitmy in https://github.com/sh0jitmy/Musubi/pull/59
+
 ## [v0.0.8](https://github.com/sh0jitmy/Musubi/compare/v0.0.7...v0.0.8) - 2026-12-13
 
 - feat: import go_template skills, refactor architecture, and add E2E GitHub Pages report by @sh0jitmy in https://github.com/sh0jitmy/Musubi/pull/54
